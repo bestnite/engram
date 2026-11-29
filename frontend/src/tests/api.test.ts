@@ -1160,6 +1160,34 @@ describe('Centralized typed same-origin REST API client', () => {
       expect(result.cards).toEqual([]);
     });
 
+    it('opens a review session with the same query semantics as the due read', async () => {
+      const fixture = { cards: [], queue_size: 0, new_remaining: 0, remaining: 0 };
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify(fixture), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      );
+
+      const result = await client.startReview({ deck: ['1', '2'], tag: ['文化传承'], limit: 500 });
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      const [url] = mockFetch.mock.calls[0]!;
+      expect(url).toBe('/api/v1/review/start?deck=1&deck=2&tag=%E6%96%87%E5%8C%96%E4%BC%A0%E6%89%BF&limit=500');
+      expect(result.queue_size).toBe(0);
+    });
+
+    it('requests /api/v1/review/start with no query params when the scope is empty', async () => {
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ cards: [], queue_size: 0, new_remaining: 0, remaining: 0 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+
+      await client.startReview();
+
+      const [url] = mockFetch.mock.calls[0]!;
+      expect(url).toBe('/api/v1/review/start');
+    });
+
     it('appends repeated deck query params matching Go Gin c.QueryArray("deck") semantics', async () => {
       // Corresponds to the Go test review_scope_test.go:TestDueCardsAcceptsRepeatedDeckParams
       const goFixture: DueCardsResponse = {

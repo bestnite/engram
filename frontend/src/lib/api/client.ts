@@ -39,6 +39,7 @@ import {
   type RevealAnswerResponse,
   type ReviewRenderResponse,
   type ReviewQueueResponse,
+  type ReviewStartResponse,
   type DeckPreviewCardsResponse,
   type DeckPreviewSort,
   type DeckPreviewNoteStepResponse,
@@ -159,6 +160,21 @@ export interface CardFaceRequestOptions {
 /** The header map for one card-face request; absent when the HTML is not going into the frame. */
 function frameHeaders(options?: CardFaceRequestOptions): Record<string, string> | undefined {
   return options?.frame ? { 'X-Engram-Frame': '1' } : undefined;
+}
+
+/** The query string of the two review-queue reads; both take the same deck, tag and limit parameters. */
+function dueCardsQueryString(query?: DueCardsQuery): string {
+  const params = new URLSearchParams();
+  if (query?.deck !== undefined) {
+    if (Array.isArray(query.deck)) {
+      for (const deck of query.deck) params.append('deck', String(deck));
+    } else {
+      params.append('deck', String(query.deck));
+    }
+  }
+  for (const tag of query?.tag ?? []) params.append('tag', tag);
+  if (query?.limit !== undefined) params.set('limit', String(query.limit));
+  return params.toString();
 }
 
 export class ApiClient {
@@ -1063,25 +1079,22 @@ export class ApiClient {
    * tag may be repeated to take only cards carrying any of those tags (in that case deck must be exactly one)
    */
   async getDueCards(query?: DueCardsQuery): Promise<DueCardsResponse> {
-    const params = new URLSearchParams();
-    if (query?.deck !== undefined) {
-      if (Array.isArray(query.deck)) {
-        for (const d of query.deck) {
-          params.append('deck', String(d));
-        }
-      } else {
-        params.append('deck', String(query.deck));
-      }
-    }
-    for (const tag of query?.tag ?? []) {
-      params.append('tag', tag);
-    }
-    if (query?.limit !== undefined) {
-      params.set('limit', String(query.limit));
-    }
-    const queryString = params.toString();
+    const queryString = dueCardsQueryString(query);
     const path = queryString ? `/api/v1/review/due?${queryString}` : '/api/v1/review/due';
     return this.request<DueCardsResponse>(path);
+  }
+
+  /**
+   * Open a review session (GET /api/v1/review/start): the same-scope queue together with the first card already rendered.
+   *
+   * The page needs both, and asking for them apart spends a second round trip on the card it is about to show — on a slow
+   * connection a round trip costs more than the payload. The response carries the same fields as an action response, so the
+   * page applies the render it finds here exactly as it applies the one a grade returns.
+   */
+  async startReview(query?: DueCardsQuery): Promise<ReviewStartResponse> {
+    const queryString = dueCardsQueryString(query);
+    const path = queryString ? `/api/v1/review/start?${queryString}` : '/api/v1/review/start';
+    return this.request<ReviewStartResponse>(path);
   }
 
   /**

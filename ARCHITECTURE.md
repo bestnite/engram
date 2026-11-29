@@ -203,6 +203,10 @@ table lists the internal packages; the `frontend` package `internal/web` embeds 
   `rendered_card` out without failing the action, and the client then requests the faces from
   `POST /api/v1/review/render`. The complete queue those counts describe is available only from
   `GET /api/v1/review/due` with `limit=500`; an action response carries no more than one card.
+  `GET /api/v1/review/start` opens a session in one request: the same queue fields as an action
+  response plus the `rendered_card` of the head card, composed from the same service read and the
+  same render path. The page uses it for its opening read, so the card it is about to show costs no
+  second round trip.
 - **REST clients.** `/api/v1` (`internal/api`) accepts either the session channel or a bearer API
   key. An API key carries scopes, and each route declares the scope it requires. A note is sent and
   received as `{"note_type": "<public id>", "fields": {"<field name>": "<HTML>"}}`; the server
@@ -418,9 +422,10 @@ rules as a timer round), and lists the history with `GET /api/v1/admin/jobs`.
 
   `labels` carries the catalog entries of the shortcode controls, `seq` is the number the frame echoes in
   its `shown` report, and `focus` decides whether a question face takes the caret. A view that shows an
-  answer later mounts the answer frame with the card and sends the face on reveal: the review page does
-  this for both the self-rated and the machine-graded flow, so revealing and grading reuse one document
-  instead of loading a second one.
+  answer later mounts the answer frame once the question face reports that it is on screen, and sends the face
+  on reveal: the review page does this for both the self-rated and the machine-graded flow. The answer frame's
+  document, its runtime and its MathJax therefore arrive while the learner reads the question, the first paint
+  is not competing with them, and revealing and grading reuse one document instead of loading a second one.
 
   The frame sends no `key` for a key typed into an input, a textarea or a contenteditable element.
   Two exceptions forward Enter: Enter in the type-in input `#typeans` (after an `answer` carrying
@@ -458,7 +463,10 @@ rules as a timer round), and lists the history with `GET /api/v1/admin/jobs`.
   or unknown name reads as UTC, as in `internal/reviewday`. Admin pages whose times the server formats get them in the
   viewing admin's timezone, and a mail shows its times in the recipient's timezone followed by the zone name.
 - UI text comes from `frontend/src/lib/i18n/locales/*.ts`, one file per shipped language
-  (`zh-CN`, `zh-TW`, `en`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR`, `ru`). Text produced by the
+  (`zh-CN`, `zh-TW`, `en`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR`, `ru`). `frontend/src/lib/i18n/index.ts`
+  loads exactly one of them, the reader's, with a dynamic import before the app mounts; a language switch
+  loads the catalog it switches to before the store changes, so a reader never sees a key where a label
+  belongs, and ten catalogs never ship in the entry chunk. Text produced by the
   server (emails, server-side messages) comes from `internal/i18n/locales/*.yaml` with the same
   language codes. Every catalog covers the same messages; a count-driven message may add the plural
   variants its own language selects (see `frontend/src/lib/i18n/plural.ts`).

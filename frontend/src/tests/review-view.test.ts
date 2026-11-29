@@ -161,8 +161,9 @@ describe('ReviewView face HTML in the frame, edit, and bury parity', () => {
         initialEditHref: '/decks/5/notes/21',
       },
     });
-    // Both faces are rendered by the frame, so the parent markup carries one frame per face and no face HTML of its own.
-    expect((html.match(/data-card-frame/g) ?? [])).toHaveLength(2);
+    // Each face is rendered by a frame. The answer frame mounts once the question face is on screen, so the first render
+    // carries the question frame only; the parent markup holds no face HTML either way.
+    expect((html.match(/data-card-frame/g) ?? [])).toHaveLength(1);
     expect(html).not.toContain('<strong>Stored</strong> front');
     expect(html).not.toContain('<em>Stored</em> back');
     expect(html).not.toContain('RAW-FRONT-TEXT');
@@ -184,10 +185,11 @@ describe('ReviewView face HTML in the frame, edit, and bury parity', () => {
         initialAnswerIncludesQuestion: true,
       },
     });
-    // The question frame stays mounted for the next card, but hidden; the answer has no divider above it.
+    // The question frame stays mounted for the next card, but hidden; the answer area exists without a divider above it and
+    // takes its frame once the question face is on screen.
     expect(html).toMatch(/class="hidden" data-testid="review-front"/);
     expect(html).toMatch(/<div data-testid="review-answer"/);
-    expect((html.match(/data-card-frame/g) ?? [])).toHaveLength(2);
+    expect((html.match(/data-card-frame/g) ?? [])).toHaveLength(1);
   });
 
   it('keeps the question above an answer that does not repeat it', () => {
@@ -210,8 +212,9 @@ describe('ReviewView face HTML in the frame, edit, and bury parity', () => {
   it('keeps both frames mounted and prints no field text while the faces are loading', () => {
     const basic = gradedCard('basic', { front: 'Loading front', back: 'Loading back' });
     const { html } = render(ReviewView, { props: { initialLoading: false, initialCards: [basic] } });
-    // The question frame waits for its face; the answer frame is mounted hidden, so the reveal needs no frame load.
-    expect((html.match(/data-card-frame/g) ?? [])).toHaveLength(2);
+    // The question frame waits for its face. The answer frame is mounted once the question is on screen, so it is not part
+    // of the first render and cannot compete with it for the connection.
+    expect((html.match(/data-card-frame/g) ?? [])).toHaveLength(1);
     // With no face to measure yet, the question block holds a floor height, so the card does not start at zero height
     // and grow when the face arrives.
     expect(html).toContain('data-testid="review-face-loading"');

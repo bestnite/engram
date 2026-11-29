@@ -153,6 +153,10 @@
   // the 1.3 MB MathJax script loads while the learner reads the question instead of while the answer is being revealed.
   // The test is a string check for Anki's delimiters on the server-rendered faces: a false positive only costs the preload.
   const answerMayHaveMath = $derived(htmlMayHaveMath(frontFace?.html) || htmlMayHaveMath(backFace?.html));
+  // Whether the answer frame is mounted yet. It is mounted once the question face is on screen: the frame document, its runtime
+  // and its MathJax then arrive while the learner reads the question, and the first paint is not competing with them for a
+  // slow connection. A reveal arms it as well, so a reveal that arrives before the question finished still has its frame.
+  let answerFrameArmed = $state(false);
   // The current card's zero-based template ordinal, used for the frame body class `cardN` (N = ordinal + 1).
   let cardOrdinal = $state(0);
   // Whether the front template is a type-in placeholder without an answer spec. Such a card is self-rated like any other,
@@ -170,6 +174,20 @@
   // The top of the answer area of the current flow (self-graded answer, short-answer comparison, graded reveal): where the
   // page scrolls when the answer appears. The branches that bind it are exclusive, so one element holds it at a time.
   let answerStart = $state<HTMLElement | null>(null);
+
+  $effect(() => {
+    if (answerFrameArmed) return;
+    // A card whose question is plain text has no frame to wait for, so the answer frame may start at once.
+    if (!frontInFrame || frontShown) {
+      answerFrameArmed = true;
+      return;
+    }
+    // A frame that never reports `shown` must not lock the answer away.
+    const timer = setTimeout(() => {
+      answerFrameArmed = true;
+    }, 1500);
+    return () => clearTimeout(timer);
+  });
   // The action bar of the current step, pinned to the viewport's bottom edge; the scroll rule treats the strip it covers as hidden.
   let actionBar = $state<HTMLElement | null>(null);
 
@@ -451,12 +469,26 @@
     inlineRenders.clear();
     resetAnswerState();
     try {
-      const query = selectedDecks();
+      const decks = selectedDecks();
       const tags = selectedTags();
-      const response = await client.getDueCards(query ? { deck: query, tag: tags, limit: 500 } : { tag: tags, limit: 500 });
-      remaining = response.cards.length;
-      newRemaining = countNew(response.cards);
-      cards = response.cards.slice(0, 1);
+      const query = decks ? { deck: decks, tag: tags, limit: 500 } : { tag: tags, limit: 500 };
+      // One request opens the session: the queue plus the first card already rendered. On a slow connection that saves the
+      // whole round trip the page would otherwise spend on the card it is about to show. A client without the combined entry
+      // (a test double) keeps the queue-only path, and the card is rendered by the render endpoint as before.
+      const start = client.startReview?.bind(client);
+      const opened = start ? await start(query) : null;
+      if (opened) {
+        remaining = opened.queue_size;
+        newRemaining = opened.new_remaining;
+        cards = opened.cards.slice(0, 1);
+        // Handing the render to the effect that watches the current card is what keeps this one request.
+        rememberInlineRender(opened);
+      } else {
+        const response = await client.getDueCards(query);
+        remaining = response.cards.length;
+        newRemaining = countNew(response.cards);
+        cards = response.cards.slice(0, 1);
+      }
       startedAt = Date.now();
     } catch (cause) {
       error = cause;
@@ -506,6 +538,7 @@
    * self-chosen: the typed value is only used to render the comparison and is never submitted as progress.
    */
   async function reveal(): Promise<void> {
+    answerFrameArmed = true;
     if (revealed) return;
     revealed = true;
     const answer = frameAnswer;
@@ -575,6 +608,7 @@
 
   /** Request the answer reveal (read-only); after revealing, the input control is disabled and only "grade 0 and continue" remains. */
   async function revealGraded(): Promise<void> {
+    answerFrameArmed = true;
     if (!current || submitting) return;
     submitting = true;
     error = null;
@@ -1184,20 +1218,22 @@
               data-testid={revealed ? 'review-answer' : undefined}
             >
               {#if backInFrame}
-                <CardFrame
-                  html={revealed ? (backFace?.html ?? '') : ''}
-                  css={faceStyle(REVIEW_BACK_CSS, backFace?.css)}
-                  bodyClass={backFace?.body_class ?? 'card'}
-                  ordinal={cardOrdinal}
-                  side="answer"
-                  mediaBase={backFace?.media_base ?? ''}
-                  autoplay={backFace?.autoplay ?? false}
-                  avTags={revealed ? (backFace?.av_tags ?? []) : []}
-                  prewarm={answerMayHaveMath}
-                  title={$t('note_preview.back')}
-                  onkey={onFrameKey}
-                  onshown={(report) => onAnswerShown(report, true)}
-                />
+                {#if answerFrameArmed}
+                  <CardFrame
+                    html={revealed ? (backFace?.html ?? '') : ''}
+                    css={faceStyle(REVIEW_BACK_CSS, backFace?.css)}
+                    bodyClass={backFace?.body_class ?? 'card'}
+                    ordinal={cardOrdinal}
+                    side="answer"
+                    mediaBase={backFace?.media_base ?? ''}
+                    autoplay={backFace?.autoplay ?? false}
+                    avTags={revealed ? (backFace?.av_tags ?? []) : []}
+                    prewarm={answerMayHaveMath}
+                    title={$t('note_preview.back')}
+                    onkey={onFrameKey}
+                    onshown={(report) => onAnswerShown(report, true)}
+                  />
+                {/if}
               {:else if revealed}
                 <div class="text-lg whitespace-pre-wrap break-words leading-relaxed">
                   {#each answerFallback as value, index (index)}<div>{value}</div>{/each}
@@ -1366,20 +1402,22 @@
                   <!-- The reveal response and the grade response both carry the answer HTML but no guaranteed face object; the
                        note type is the card's own, so its back face supplies the fallback CSS and body class the frame needs. -->
                   <div data-testid="review-graded-answer">
-                    <CardFrame
-                      html={!gradedRevealed && !feedback ? '' : feedback ? (feedback.back?.html ?? feedback.answer_html) : revealedAnswerHTML}
-                      css={faceStyle(feedback ? REVIEW_ANSWER_CSS : REVIEW_BACK_CSS, feedback ? (feedback.back?.css ?? backFace?.css) : backFace?.css)}
-                      bodyClass={feedback ? (feedback.back?.body_class ?? backFace?.body_class ?? 'card') : (backFace?.body_class ?? 'card')}
-                      ordinal={cardOrdinal}
-                      side="answer"
-                      mediaBase={feedback ? feedbackMediaBase : revealedMediaBase}
-                      autoplay={feedback ? (feedback.back?.autoplay ?? backFace?.autoplay ?? false) : (backFace?.autoplay ?? false)}
-                      avTags={feedback ? (feedback.back?.av_tags ?? []) : revealedAVTags}
-                      prewarm={answerMayHaveMath}
-                      title={$t('note_preview.back')}
-                      onkey={onFrameKey}
-                      onshown={(report) => onAnswerShown(report, !feedback)}
-                    />
+                    {#if answerFrameArmed}
+                      <CardFrame
+                        html={!gradedRevealed && !feedback ? '' : feedback ? (feedback.back?.html ?? feedback.answer_html) : revealedAnswerHTML}
+                        css={faceStyle(feedback ? REVIEW_ANSWER_CSS : REVIEW_BACK_CSS, feedback ? (feedback.back?.css ?? backFace?.css) : backFace?.css)}
+                        bodyClass={feedback ? (feedback.back?.body_class ?? backFace?.body_class ?? 'card') : (backFace?.body_class ?? 'card')}
+                        ordinal={cardOrdinal}
+                        side="answer"
+                        mediaBase={feedback ? feedbackMediaBase : revealedMediaBase}
+                        autoplay={feedback ? (feedback.back?.autoplay ?? backFace?.autoplay ?? false) : (backFace?.autoplay ?? false)}
+                        avTags={feedback ? (feedback.back?.av_tags ?? []) : revealedAVTags}
+                        prewarm={answerMayHaveMath}
+                        title={$t('note_preview.back')}
+                        onkey={onFrameKey}
+                        onshown={(report) => onAnswerShown(report, !feedback)}
+                      />
+                    {/if}
                   </div>
                 {/if}
               </div>

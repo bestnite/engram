@@ -286,6 +286,42 @@ func (s *Server) reviewUndo(c *gin.Context) {
 	s.writeQueue(c, user, scope, s.undoneCard(user, result.CardID), gin.H{"undone_card_id": result.CardID})
 }
 
+// reviewStart opens one review session: the same-scope queue together with the first card already rendered.
+//
+// The page needs both, and fetching them apart costs a second round trip on a connection where a few kilobytes take as long
+// as the round trip itself. This composes the two reads the rest of the page already uses — the queue from the service and the
+// first card through the same render path as POST /api/v1/review/render — so the response body is exactly the one an action
+// response carries (cards, the three queue counts, rendered_card). A card that cannot be rendered is omitted rather than
+// failing the request: the page then falls back to the render endpoint, as it does for every later card.
+func (s *Server) reviewStart(c *gin.Context) {
+	user, ok := auth.CurrentUser(c)
+	if !ok {
+		writeRenderError(c, http.StatusUnauthorized, api.CodeUnauthorized)
+		return
+	}
+	scope, ok := s.deckScopeFromValues(c, user, c.QueryArray("deck"), c.QueryArray("tag"))
+	if !ok {
+		return
+	}
+	queue, err := s.api.DueCards(c.Request.Context(), user, scope.deckIDs, scope.tags, reviewQueueLimit)
+	if err != nil {
+		se := apiError(err)
+		c.AbortWithStatusJSON(se.Status, gin.H{"error": gin.H{"code": se.Code, "message": se.Message}})
+		return
+	}
+	cards := queueHead(c.Request.Context(), queue)
+	body := gin.H{
+		"cards":         cards,
+		"remaining":     len(queue),
+		"queue_size":    len(queue),
+		"new_remaining": newCardsInQueue(queue),
+	}
+	if rendered, ok := s.inlineCardRender(c, user, cards); ok {
+		body["rendered_card"] = rendered
+	}
+	c.JSON(http.StatusOK, body)
+}
+
 // reviewRender returns both sides of a card.
 //
 // front and back carry the card-view contract (html, css, body_class, side, media_base), and the frame renders them

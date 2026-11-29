@@ -1101,6 +1101,15 @@ export interface DeckPreviewNoteStepResponse {
 export interface ReviewQueueResponse extends ReviewActionQueue {}
 
 /**
+ * GET /api/v1/review/start response body: the review page's opening read.
+ *
+ * It carries the same-scope queue counts, the head card and — when the server could render it — that card's two faces, so the
+ * page can show the first card from one request. The shape is the action queue's, because the page applies both through the
+ * same path.
+ */
+export type ReviewStartResponse = ReviewQueueResponse;
+
+/**
  * POST /api/v1/review/undo response body: the same-scope queue counts, the undone card's public id, and cards holding
  * that undone card itself. The queue is sorted by due_at, so the undone card is not guaranteed to be its head; the
  * frontend locates the current card by undone_card_id.

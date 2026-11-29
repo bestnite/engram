@@ -174,6 +174,8 @@ describe('ReviewView scrolling', () => {
   it('ignores the report of the hidden, empty answer face before the reveal', async () => {
     const { target, scrollTo } = await mountView('<p>Q</p><hr id=answer><p>A</p>');
     layout({ answerFrameTop: 120, answerAreaTop: 120, barHeight: 100 });
+    // The answer frame mounts once the question face is on screen, so its report can only arrive after that.
+    await reportShown(target, 'question');
     scrollTo.mockClear();
 
     await reportShown(target, 'answer', { answerTop: 900 });

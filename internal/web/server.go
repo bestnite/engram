@@ -410,6 +410,9 @@ func New(addr string, deps Deps) (*Server, error) {
 			// Undo the grade just submitted: restore card_states and delete the undone reviews row (schedule.Rollback),
 			// and the response explicitly carries undone_card_id, from which the frontend returns to the card just undone.
 			router.POST("/api/v1/review/undo", s.sessions.CSRFMiddleware(), s.reviewUndo)
+			// Open a review session in one round trip: the queue plus the first card already rendered, so the page does not
+			// spend a second round trip on the card it is about to show.
+			router.GET("/api/v1/review/start", s.reviewStart)
 			router.POST("/api/v1/review/render", s.sessions.CSRFMiddleware(), s.reviewRender)
 		}
 	}

@@ -66,13 +66,18 @@ describe('ReviewView card faces in the frame', () => {
     // The request asks for frame-ready HTML: relative media names plus the base they resolve against.
     expect(renderReviewCard).toHaveBeenCalledWith({ card_id: 'b1', deck: undefined, tags: undefined }, { frame: true });
     const question = await shownFaces(target);
-    // The answer frame is already mounted, hidden, so the reveal needs no frame load; until then it holds no face.
-    expect(question.map((face) => face.side)).toEqual(['question', 'answer']);
+    // Only the question frame exists while the question is being painted: the answer frame's document is not competing with it.
+    expect(question.map((face) => face.side)).toEqual(['question']);
     expect(question[0]).toMatchObject({ html: '<p><strong>Stored</strong> front</p>', side: 'question', mediaBase: '/fm/token/' });
-    expect(question[1]).toMatchObject({ html: '', avTags: [] });
     expect(target.querySelector('[data-testid="review-answer"]')).toBeNull();
     // The raw field text stays out of the parent page entirely.
     expect(target.textContent).not.toContain('RAW-FRONT-TEXT');
+
+    // Once the question face is on screen, the answer frame mounts hidden and holds no face until the reveal.
+    await reportShown(target, 'question');
+    const armed = await shownFaces(target);
+    expect(armed.map((face) => face.side)).toEqual(['question', 'answer']);
+    expect(armed[1]).toMatchObject({ html: '', avTags: [] });
 
     (target.querySelector('[data-testid="review-reveal"]') as HTMLElement).click();
     await flush();
@@ -162,6 +167,8 @@ describe('ReviewView card faces in the frame', () => {
       submitGradedReview,
     });
 
+    // The answer frame is mounted once the question face is on screen.
+    await reportShown(target, 'question');
     // The answer control lives in the frame and posts its value; the parent submits what arrived.
     await postAnswerFromFrame(target, 'question', 'Paris');
     (target.querySelector('[data-testid="review-graded-submit"]') as HTMLElement).click();
@@ -176,7 +183,7 @@ describe('ReviewView card faces in the frame', () => {
     expect(target.querySelector('[data-testid="review-graded-result"]')?.textContent).not.toContain('Paris');
   });
 
-  it('mounts the graded answer frame with the card, warms its math, and keeps it through the reveal', async () => {
+  it('mounts the graded answer frame only after the question is on screen, and warms its math then', async () => {
     const card: DueCard = {
       card_id: 'g2',
       note_id: 'n3',
@@ -208,11 +215,17 @@ describe('ReviewView card faces in the frame', () => {
 
     const answerFrame = () => frames(target).find((candidate) => candidate.getAttribute('data-side') === 'answer');
     await shownFaces(target);
-    const before = answerFrame();
-    expect(before).toBeTruthy();
-    // The card carries math on both faces, so the answer frame loads MathJax while the learner reads the question instead of
-    // while the answer is being revealed.
-    const sent = ((before!.contentWindow!.postMessage as unknown as { mock?: { calls: unknown[][] } }).mock?.calls ?? []).map(
+    // The first paint must not compete with the answer frame's document and its 1.3 MB MathJax script, so the frame is not
+    // mounted until the question face reports that it is on screen.
+    expect(answerFrame()).toBeUndefined();
+
+    await reportShown(target, 'question');
+    // The frame document is created now; the harness answers its `ready`, which is when the face and the warm-up go out.
+    await shownFaces(target);
+    const armed = answerFrame();
+    expect(armed).toBeTruthy();
+    // The card carries math on both faces, so the answer frame loads MathJax while the learner reads the question.
+    const sent = ((armed!.contentWindow!.postMessage as unknown as { mock?: { calls: unknown[][] } }).mock?.calls ?? []).map(
       (call) => call[0] as Record<string, unknown>,
     );
     expect(sent).toContainEqual({ type: 'prewarm' });
@@ -221,7 +234,7 @@ describe('ReviewView card faces in the frame', () => {
     await flush();
 
     // The reveal feeds the same document instead of mounting a second one.
-    expect(answerFrame()).toBe(before);
+    expect(answerFrame()).toBe(armed);
     expect(frames(target)).toHaveLength(2);
     expect((await shownFaces(target)).find((shown) => shown.side === 'answer')).toMatchObject({
       html: '<p>\\(x=2\\)</p>',
@@ -271,7 +284,7 @@ describe('ReviewView card faces in the frame', () => {
     });
 
     const answerFrame = () => frames(target).find((candidate) => candidate.getAttribute('data-side') === 'answer');
-    await shownFaces(target);
+    await reportShown(target, 'question');
     const before = answerFrame();
     expect(before).toBeTruthy();
 
@@ -285,6 +298,49 @@ describe('ReviewView card faces in the frame', () => {
       html: '<p>\\(x=2\\)</p>',
       mediaBase: '/fm/graded/',
     });
+  });
+
+  it('opens the session with the first card already rendered, so the page spends no render request on it', async () => {
+    const card: DueCard = {
+      card_id: 's1',
+      note_id: 'n5',
+      deck_id: 'd1',
+      state: 'new',
+      due_at: '',
+      retrievability: 0,
+      fields: { front: 'RAW-FRONT', back: 'RAW-BACK' },
+      tags: [],
+      template: 'forward',
+      version: 0,
+      answer_control: null,
+      machine_graded: false,
+      field_order: ['front', 'back'],
+    };
+    const startReview = vi.fn().mockResolvedValue({
+      cards: [card],
+      queue_size: 1,
+      new_remaining: 1,
+      remaining: 1,
+      rendered_card: {
+        card_id: 's1',
+        ordinal: 0,
+        front: face('<p>Rendered front</p>'),
+        back: face('<p>Rendered back</p>', { side: 'back' }),
+        type_in: false,
+        answer_includes_question: false,
+        edit_href: '/decks/d1/notes/n5',
+      },
+    });
+    const renderReviewCard = vi.fn();
+
+    const target = await mountView(card, { startReview, renderReviewCard } as unknown as Partial<ApiClient>);
+    await flush();
+
+    expect(startReview).toHaveBeenCalledTimes(1);
+    // The render the opening response carried is applied as-is: the page does not ask for it again.
+    expect(renderReviewCard).not.toHaveBeenCalled();
+    const shown = await shownFaces(target);
+    expect(shown[0]).toMatchObject({ html: '<p>Rendered front</p>', side: 'question' });
   });
 
   it('writes the note type CSS and the server body class into the frame document', async () => {
