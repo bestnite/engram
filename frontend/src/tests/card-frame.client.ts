@@ -79,6 +79,12 @@ describe('CardFrame outbound messages', () => {
       mediaBase: '/fm/token/',
       autoplay: false,
       avTags: [],
+      // The frame builds the shortcode controls, and it labels them from the catalog entries the parent sends: importing the
+      // catalog there would pull every locale file into the frame document.
+      labels: {
+        'shortcode.audio.progress': expect.any(String),
+        'shortcode.audio.progress.value': expect.any(String),
+      },
       ordinal: 0,
       seq: 1,
       focus: true,
@@ -306,5 +312,48 @@ describe('CardFrame inbound messages', () => {
     expect(element.getAttribute('allow')).toBe('autoplay');
     expect(element.getAttribute('title')).toBe('Card face');
     expect(element.getAttribute('src')).toBe('/card-frame/dev');
+  });
+});
+
+describe('CardFrame math warm-up', () => {
+  function mountWithPrewarm(prewarm: boolean): HTMLElement {
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    instance = mount(CardFrame, {
+      target,
+      props: {
+        html: '',
+        css: '',
+        bodyClass: 'card',
+        side: 'answer',
+        mediaBase: '',
+        prewarm,
+        title: 'Answer face',
+      },
+    });
+    flushSync();
+    return target;
+  }
+
+  it('asks the frame to load MathJax once it is ready', async () => {
+    const target = mountWithPrewarm(true);
+    const win = frame(target).contentWindow!;
+    vi.spyOn(win, 'postMessage').mockImplementation(() => {});
+
+    receive(win, { type: 'ready' });
+    await flush();
+
+    expect(posted(win)).toContainEqual({ type: 'prewarm' });
+  });
+
+  it('sends no warm-up when the card has no math', async () => {
+    const target = mountWithPrewarm(false);
+    const win = frame(target).contentWindow!;
+    vi.spyOn(win, 'postMessage').mockImplementation(() => {});
+
+    receive(win, { type: 'ready' });
+    await flush();
+
+    expect(posted(win).filter((message) => message.type === 'prewarm')).toEqual([]);
   });
 });

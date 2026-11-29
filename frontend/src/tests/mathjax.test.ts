@@ -79,14 +79,15 @@ describe('SPA MathJax loader', () => {
     expect(scripts).toHaveLength(1);
     expect(scripts[0]!.src).toBe(url);
 
-    // The config must already be written before loading: disable whole-page typesetting and keep \(…\) / \[…\] (including $$) delimiters.
+    // The config must already be written before loading: disable whole-page typesetting and keep exactly the `\(…\)` and
+    // `\[…\]` delimiters the reference Anki release typesets.
     const cfg = configAtLoad() as {
       startup: { typeset: boolean };
       tex: { inlineMath: string[][]; displayMath: string[][] };
     };
     expect(cfg.startup.typeset).toBe(false);
     expect(cfg.tex.inlineMath).toEqual([['\\(', '\\)']]);
-    expect(cfg.tex.displayMath).toEqual([['$$', '$$'], ['\\[', '\\]']]);
+    expect(cfg.tex.displayMath).toEqual([['\\[', '\\]']]);
 
     // Idempotent: a second call does not inject a second script.
     await mj.ensureMathJax();

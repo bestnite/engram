@@ -385,7 +385,16 @@ rules as a timer round), and lists the history with `GET /api/v1/admin/jobs`.
   `frontend/src/cardframe/` is the review frame runtime: it holds no Svelte component
   and reads no cookie; it writes the content sent by the parent page into `#qa`, re-executes the content
   scripts, typesets the face, attaches the shortcode controls to it, and posts height, keys, answers
-  and links back to the parent. Its language is the `<html lang>` the server resolved for the request.
+  and links back to the parent. The frame typesets exactly the delimiters the reference Anki release
+  typesets — inline `\(…\)` and display `\[…\]` — and nothing else. The Markdown dollar forms stay literal
+  text on purpose: a dollar is also a price, a shell variable and a code character, and enabling the
+  delimiter turns such text into a formula. `frontend/src/lib/mathjax/face-math.ts` is the gate both
+  documents share, and the SPA typesetting configuration carries the same delimiter set, so one note
+  renders one way in the page and in the frame. The MathJax script is requested only for a face that
+  carries math, and the parent can ask for that load in advance with `prewarm`, so a reveal never waits
+  for it. The labels of the controls the frame builds arrive in the
+  `show` message rather than from a catalog: importing the catalog here would pull every locale file into
+  the frame document.
   It also supplies the Anki reviewer environment a shared template expects: the body classes
   `card cardN` and `nightMode night_mode`, the browser and platform classes ported from Anki's
   `browser_selector.ts`, the `$`, `jQuery`, `getTypedAnswer`, `pycmd` and `bridgeCommand` globals, the
@@ -402,10 +411,16 @@ rules as a timer round), and lists the history with `GET /api/v1/admin/jobs`.
   the sandboxed iframe, sends `show` (with the card ordinal, side and media base) and `theme`, and
   forwards the frame's key presses and `answer {value}` messages to the view. The message contract
   between the two documents is:
-  - parent to frame: `show {html, css, bodyClass, side, mediaBase, autoplay, avTags, ordinal}`,
-    `theme {dark}` and `replay`;
+  - parent to frame: `show {html, css, bodyClass, side, mediaBase, autoplay, avTags, labels, ordinal, seq, focus}`,
+    `theme {dark}`, `prewarm` and `replay`;
   - frame to parent: `ready`, `height {px}`, `key {key, code, ctrl, alt, shift, meta}`,
     `answer {value}` and `link {href}`.
+
+  `labels` carries the catalog entries of the shortcode controls, `seq` is the number the frame echoes in
+  its `shown` report, and `focus` decides whether a question face takes the caret. A view that shows an
+  answer later mounts the answer frame with the card and sends the face on reveal: the review page does
+  this for both the self-rated and the machine-graded flow, so revealing and grading reuse one document
+  instead of loading a second one.
 
   The frame sends no `key` for a key typed into an input, a textarea or a contenteditable element.
   Two exceptions forward Enter: Enter in the type-in input `#typeans` (after an `answer` carrying

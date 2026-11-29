@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { enhanceShortcodes, stopShortcodePlayback } from '../lib/shortcodes';
-import { setLocale } from '../lib/i18n';
+import { enhanceShortcodes, setShortcodeTranslator, stopShortcodePlayback } from '../lib/shortcodes';
+import { formatMessage, getLocale, setLocale } from '../lib/i18n';
 
 /**
  * Browser-side controls for the audio and speech markers in card content.
@@ -132,6 +132,9 @@ function press(input: HTMLInputElement, key: string): void {
 
 beforeEach(() => {
   setLocale('en');
+  // The controls label themselves through an installed translator; the SPA installs the catalog-backed one at boot and the
+  // card frame installs the one its parent sent, so the cases here install the catalog-backed one exactly as the SPA does.
+  setShortcodeTranslator((key, params) => formatMessage(getLocale(), key, params));
 });
 
 afterEach(() => {

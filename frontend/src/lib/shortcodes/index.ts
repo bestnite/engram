@@ -29,7 +29,25 @@
  * new server HTML works because the listeners live on the container, not on the elements inside it.
  */
 
-import { formatMessage, getLocale } from '../i18n';
+/**
+ * The translator the embedding application installs for the labels of the controls this module builds.
+ *
+ * The card frame renders one face inside a sandboxed document, and importing the application catalog there would pull every
+ * locale file into that document. The frame therefore installs its own translator, built from the few labels the parent sent
+ * with the face, and the SPA installs the catalog-backed one at boot. Until something installs a translator, a key is its own
+ * label, which keeps this module usable in isolation.
+ */
+export type ShortcodeTranslator = (key: string, params?: Record<string, string | number>) => string;
+
+/** The catalog keys this module labels its controls with; an embedding page sends exactly these entries. */
+export const SHORTCODE_LABEL_KEYS = ['shortcode.audio.progress', 'shortcode.audio.progress.value'] as const;
+
+let translate: ShortcodeTranslator = (key) => key;
+
+/** setShortcodeTranslator installs the translator used for control labels, replacing any earlier installation. */
+export function setShortcodeTranslator(translator: ShortcodeTranslator): void {
+  translate = translator;
+}
 
 const SOURCE_MARKER = 'data-shortcode-enhanced';
 const BUTTON_MARKER = 'data-shortcode-control';
@@ -220,7 +238,7 @@ let activeSpeech: ActiveSpeech | null = null;
 let activeAudio: ControlState | null = null;
 
 function label(key: string, params?: Record<string, string | number>): string {
-  return formatMessage(getLocale(), key, params);
+  return translate(key, params);
 }
 
 function clamp(value: number, min: number, max: number): number {

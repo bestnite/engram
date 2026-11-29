@@ -1,7 +1,7 @@
-import { isSupportedLocale, setLocale } from '../lib/i18n';
-import { enhanceShortcodes, playShortcodeSequence } from '../lib/shortcodes';
+import { hasMathDelimiters } from '../lib/mathjax/face-math';
+import { enhanceShortcodes, playShortcodeSequence, setShortcodeTranslator } from '../lib/shortcodes';
 import { installImageOcclusion } from './image-occlusion';
-import { readMathJaxURL, typesetCard } from './mathjax';
+import { preloadMathJax, readMathJaxURL, typesetCard } from './mathjax';
 import type { AVTag } from '../lib/api/types';
 import {
   applyBrowserClasses,
@@ -21,7 +21,9 @@ import {
  * The frame document is deliberately tiny: the parent page sends it card content with `postMessage`, the runtime writes that
  * content into `<div id="qa">`, re-executes its scripts, typesets the face, attaches the audio and speech controls and reports
  * height, keys, answers and links back. It renders no Svelte component and reads no cookie: the sandboxed iframe has an opaque
- * origin, and everything it needs arrives in the messages or the frame document's own `<html lang>`.
+ * origin, and everything it needs arrives in the messages. That includes the labels of the controls it builds: reading them
+ * from the application catalog would pull every locale file into this document, which is several hundred kilobytes the frame
+ * does not need to render one face.
  *
  * Every message is accepted only from the embedding page (`event.source` must be the parent window) and every field is
  * type-checked, because the frame renders untrusted card content.
@@ -44,6 +46,11 @@ export interface ShowMessage {
   autoplay: boolean;
   /** The audio and TTS tags the face's play markers address, with the side each was extracted from. */
   avTags: AVTag[];
+  /**
+   * Catalog entries for the labels of the controls the frame builds, keyed by catalog key. The embedding page holds the
+   * translation catalog; sending the few entries the frame needs keeps this document free of every locale file.
+   */
+  labels: Record<string, string>;
   /** The card's zero-based template ordinal; the body class is `card` + ordinal + 1, as Anki writes it. */
   ordinal: number;
   /**
@@ -85,6 +92,16 @@ function isAVTag(value: unknown): value is AVTag {
   return (value.kind === 'sound' || value.kind === 'tts') && (value.side === 'q' || value.side === 'a');
 }
 
+/** One label set from the parent: every entry must be a string, and a missing or malformed map means the keys themselves. */
+function parseLabels(value: unknown): Record<string, string> {
+  if (!isRecord(value)) return {};
+  const labels: Record<string, string> = {};
+  for (const [key, text] of Object.entries(value)) {
+    if (typeof text === 'string') labels[key] = text;
+  }
+  return labels;
+}
+
 function parseShow(data: Record<string, unknown>): ShowMessage | null {
   const { html, css, bodyClass, side, mediaBase, autoplay, ordinal } = data;
   if (
@@ -101,13 +118,20 @@ function parseShow(data: Record<string, unknown>): ShowMessage | null {
   }
   // A face from an older server carries no tag list; the literal [sound:] fallback still finds those tags.
   const avTags = Array.isArray(data.avTags) ? data.avTags.filter(isAVTag) : [];
+  const labels = parseLabels(data.labels);
   const seq = typeof data.seq === 'number' && Number.isFinite(data.seq) ? data.seq : 0;
   const focus = typeof data.focus === 'boolean' ? data.focus : true;
-  return { type: 'show', html, css, bodyClass, side, mediaBase, autoplay, avTags, ordinal, seq, focus };
+  return { type: 'show', html, css, bodyClass, side, mediaBase, autoplay, avTags, labels, ordinal, seq, focus };
 }
 
-function containsMath(html: string): boolean {
-  return html.includes('\\(') || html.includes('\\[');
+/** Fills the `{name}` placeholders of one catalog entry; the frame has no plural rules to apply. */
+function formatLabel(template: string, params?: Record<string, string | number>): string {
+  if (!params) return template;
+  let text = template;
+  for (const [name, value] of Object.entries(params)) {
+    text = text.split(`{${name}}`).join(String(value));
+  }
+  return text;
 }
 
 export function createRuntime(options: FrameRuntimeOptions = {}): FrameRuntime {
@@ -118,13 +142,6 @@ export function createRuntime(options: FrameRuntimeOptions = {}): FrameRuntime {
 
   if (typeof win.onUpdateHook !== 'function') win.onUpdateHook = () => {};
   if (typeof win.onShownHook !== 'function') win.onShownHook = () => {};
-
-  // The frame document carries the request's resolved language on <html lang>, exactly like the SPA entry: the server knows
-  // the user's profile setting, the runtime does not and reads no cookie. Adopting it before the first face is shown makes
-  // the audio and speech controls label themselves from the user's catalog; without a supported lang the module's browser-language
-  // detection stays in charge.
-  const documentLang = doc.documentElement.lang.trim();
-  if (documentLang !== '' && isSupportedLocale(documentLang)) setLocale(documentLang);
 
   // The URL comes from the meta the server injects into the frame entry; reading it at boot keeps it independent of any later
   // head change.
@@ -273,6 +290,7 @@ export function createRuntime(options: FrameRuntimeOptions = {}): FrameRuntime {
 
   async function show(message: ShowMessage): Promise<void> {
     autoplay = message.autoplay;
+    setShortcodeTranslator((key, params) => formatLabel(message.labels[key] ?? key, params));
 
     side = message.side;
     bodyBase = message.bodyClass;
@@ -290,7 +308,7 @@ export function createRuntime(options: FrameRuntimeOptions = {}): FrameRuntime {
     await runScripts(nextRoot);
 
     win.onUpdateHook?.();
-    if (containsMath(message.html)) {
+    if (hasMathDelimiters(nextRoot)) {
       await typesetCard(win, doc, mathjaxURL, nextRoot);
     }
     // Play markers become audio, video or speech elements that carry the same data attributes, so one control module drives
@@ -383,6 +401,11 @@ export function createRuntime(options: FrameRuntimeOptions = {}): FrameRuntime {
       }
       case 'theme':
         if (typeof data.dark === 'boolean') applyTheme(data.dark);
+        return;
+      case 'prewarm':
+        // The parent knows the next face carries math and pays for the script while the learner is still reading the
+        // question, so the reveal does not wait for a 1.3 MB download.
+        void preloadMathJax(win, doc, mathjaxURL);
         return;
       case 'replay':
         // Replay restarts the face's tags in their own order.

@@ -4,7 +4,7 @@ import ReviewView from '../lib/views/ReviewView.svelte';
 import type { ApiClient, DueCard } from '../lib/api';
 import { setLocale } from '../lib/i18n';
 import { face, faces } from './card-face-fixture';
-import { shownFaces, postAnswerFromFrame, frameDocument, reportShown } from './card-frame-fixture';
+import { frames, shownFaces, postAnswerFromFrame, frameDocument, reportShown } from './card-frame-fixture';
 import { REVIEW_BACK_CSS, REVIEW_FRONT_CSS } from '../lib/card-frame';
 
 /**
@@ -170,10 +170,121 @@ describe('ReviewView card faces in the frame', () => {
     expect(submitGradedReview).toHaveBeenCalledTimes(1);
     expect(submitGradedReview.mock.calls[0]![1]).toEqual({ frame: true });
     const shown = await shownFaces(target);
-    // The prompt frame is the first; the result panel adds the answer frame with the feedback's own media base.
+    // The answer frame is mounted with the card and carries the feedback's own media base once the grading result arrives.
     const answer = shown.find((face) => face.side === 'answer');
     expect(answer).toMatchObject({ html: '<strong>Paris</strong>', mediaBase: '/fm/graded/' });
     expect(target.querySelector('[data-testid="review-graded-result"]')?.textContent).not.toContain('Paris');
+  });
+
+  it('mounts the graded answer frame with the card, warms its math, and keeps it through the reveal', async () => {
+    const card: DueCard = {
+      card_id: 'g2',
+      note_id: 'n3',
+      deck_id: 'd1',
+      state: 'new',
+      due_at: '',
+      retrievability: 0,
+      fields: { prompt: 'Solve', answer: 'x = 2' },
+      tags: [],
+      template: 'forward',
+      version: 0,
+      answer_control: 'text',
+      machine_graded: true,
+      field_order: ['prompt', 'answer'],
+    };
+    const target = await mountView(card, {
+      renderReviewCard: vi.fn().mockResolvedValue({
+        card_id: 'g2',
+        ...faces('<p>Solve \\(x^{2}=4\\)</p>', '<p>\\(x=2\\)</p>', '/fm/token/'),
+        edit_href: '/decks/d1/notes/n3',
+      }),
+      revealGradedAnswer: vi.fn().mockResolvedValue({
+        card_id: 'g2',
+        revealed: true,
+        answer_html: '<p>\\(x=2\\)</p>',
+        back: face('<p>\\(x=2\\)</p>', { side: 'back', media_base: '/fm/reveal/' }),
+      }),
+    });
+
+    const answerFrame = () => frames(target).find((candidate) => candidate.getAttribute('data-side') === 'answer');
+    await shownFaces(target);
+    const before = answerFrame();
+    expect(before).toBeTruthy();
+    // The card carries math on both faces, so the answer frame loads MathJax while the learner reads the question instead of
+    // while the answer is being revealed.
+    const sent = ((before!.contentWindow!.postMessage as unknown as { mock?: { calls: unknown[][] } }).mock?.calls ?? []).map(
+      (call) => call[0] as Record<string, unknown>,
+    );
+    expect(sent).toContainEqual({ type: 'prewarm' });
+
+    (target.querySelector('[data-testid="review-graded-reveal"]') as HTMLElement).click();
+    await flush();
+
+    // The reveal feeds the same document instead of mounting a second one.
+    expect(answerFrame()).toBe(before);
+    expect(frames(target)).toHaveLength(2);
+    expect((await shownFaces(target)).find((shown) => shown.side === 'answer')).toMatchObject({
+      html: '<p>\\(x=2\\)</p>',
+      mediaBase: '/fm/reveal/',
+    });
+  });
+
+  it('keeps the graded answer frame through the grading result', async () => {
+    const card: DueCard = {
+      card_id: 'g3',
+      note_id: 'n4',
+      deck_id: 'd1',
+      state: 'new',
+      due_at: '',
+      retrievability: 0,
+      fields: { prompt: 'Solve', answer: 'x = 2' },
+      tags: [],
+      template: 'forward',
+      version: 0,
+      answer_control: 'text',
+      machine_graded: true,
+      field_order: ['prompt', 'answer'],
+    };
+    const target = await mountView(card, {
+      renderReviewCard: vi.fn().mockResolvedValue({
+        card_id: 'g3',
+        ...faces('<p>Solve \\(x^{2}=4\\)</p>', '<p>\\(x=2\\)</p>', '/fm/token/'),
+        edit_href: '/decks/d1/notes/n4',
+      }),
+      submitGradedReview: vi.fn().mockResolvedValue({
+        card_id: 'g3',
+        state: 'learning',
+        version: 1,
+        remaining: 0,
+        queue_size: 0,
+        new_remaining: 0,
+        cards: [],
+        feedback: {
+          verdict: 'correct',
+          score: 1,
+          rating: 3,
+          answer_html: '<p>\\(x=2\\)</p>',
+          back: face('<p>\\(x=2\\)</p>', { side: 'back', media_base: '/fm/graded/' }),
+          given: '2',
+        },
+      }),
+    });
+
+    const answerFrame = () => frames(target).find((candidate) => candidate.getAttribute('data-side') === 'answer');
+    await shownFaces(target);
+    const before = answerFrame();
+    expect(before).toBeTruthy();
+
+    await postAnswerFromFrame(target, 'question', '2');
+    (target.querySelector('[data-testid="review-graded-submit"]') as HTMLElement).click();
+    await flush();
+
+    expect(answerFrame()).toBe(before);
+    expect(frames(target)).toHaveLength(2);
+    expect((await shownFaces(target)).find((shown) => shown.side === 'answer')).toMatchObject({
+      html: '<p>\\(x=2\\)</p>',
+      mediaBase: '/fm/graded/',
+    });
   });
 
   it('writes the note type CSS and the server body class into the frame document', async () => {

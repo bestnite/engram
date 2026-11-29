@@ -22,14 +22,17 @@ interface MathJaxGlobal {
 
 /**
  * MathJax v3 startup config. `startup.typeset: false` turns off whole-page auto typesetting: SPA content arrives asynchronously, so it should
- * only be typeset explicitly on the containers that hold card or feedback HTML. Delimiters keep the bundled build's defaults - inline `\(…\)` and block
- * `\[…\]` (keeping `$$…$$` as well), matching SSR page behavior. The bundle is `tex-chtml-full`, shared with the card frame; the
- * frame replaces this object with Anki's reviewer configuration before it loads the same script.
+ * only be typeset explicitly on the containers that hold card or feedback HTML. The delimiter set is the one the reference
+ * Anki release typesets — inline `\(…\)` and display `\[…\]` — because a card face must render the same in this page and in
+ * the card frame. The bundle is `tex-chtml-full`, shared with the card frame; the frame replaces this object with Anki's
+ * reviewer configuration before it loads the same script.
  */
 export const MATHJAX_CONFIG = {
   tex: {
+    // The reference release typesets `\(…\)` and `\[…\]` only, and engram keeps exactly that set: a dollar is also a price,
+    // a shell variable and a code character, so `$…$` and `$$…$$` stay literal text rather than becoming formulas.
     inlineMath: [['\\(', '\\)']],
-    displayMath: [['$$', '$$'], ['\\[', '\\]']],
+    displayMath: [['\\[', '\\]']],
   },
   // The CHTML web fonts are served from a stable path, because a font request cannot carry its own content hash.
   chtml: {

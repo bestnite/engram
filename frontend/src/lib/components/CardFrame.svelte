@@ -28,6 +28,8 @@
    * frame may report anything a card's script asks it to.
    */
   import { tick } from 'svelte';
+  import { t } from '../i18n';
+  import { SHORTCODE_LABEL_KEYS } from '../shortcodes';
   import { appVersion } from '../version';
 
   interface Props {
@@ -49,6 +51,12 @@
     avTags?: AVTag[];
     /** The card's zero-based template ordinal; the frame writes `card` + ordinal + 1 on its body, as Anki does. */
     ordinal?: number;
+    /**
+     * Whether the frame should load MathJax before a face that needs it arrives. The parent knows the card's faces before
+     * the reveal, so a deck with formulas pays the 1.3 MB script while the learner is reading the question instead of while
+     * the answer is being revealed. A false positive only costs the load; the frame never typesets anything without math.
+     */
+    prewarm?: boolean;
     /** Receives every key press the frame reports; the view maps it onto its own shortcuts. */
     onkey?: (message: CardFrameKey) => void;
     /** Receives the answer value a control posted (`answer {value}`). */
@@ -82,6 +90,7 @@
     autoplay = false,
     avTags = [],
     ordinal = 0,
+    prewarm = false,
     onkey,
     onanswer,
     title = '',
@@ -107,6 +116,8 @@
     shown = false;
     // The tag list usually comes from Svelte state, which is a proxy, and postMessage cannot clone a proxy
     // (DataCloneError): the show would never arrive. A snapshot is the plain value of the same list.
+    const labels: Record<string, string> = {};
+    for (const key of SHORTCODE_LABEL_KEYS) labels[key] = $t(key);
     win.postMessage(
       {
         type: 'show',
@@ -117,12 +128,20 @@
         mediaBase,
         autoplay,
         avTags: $state.snapshot(avTags),
+        labels,
         ordinal,
         seq: showSeq,
         focus: focusAnswer,
       },
       '*',
     );
+  }
+
+  /** Asks the frame to load MathJax now, so a later face with math typesets without a download on the reveal path. */
+  function sendPrewarm(): void {
+    const win = iframe?.contentWindow;
+    if (!win || !ready || !prewarm) return;
+    win.postMessage({ type: 'prewarm' }, '*');
   }
 
   /** Sends the current theme; the frame owns its own `<html>` element, so it cannot inherit the parent's class. */
@@ -137,6 +156,12 @@
   $effect(() => {
     void [html, css, bodyClass, side, mediaBase, autoplay, avTags, ordinal, focusAnswer, ready, iframe];
     sendShow();
+  });
+
+  // The warm-up is independent of the face: it depends only on the parent's decision and on the frame being ready.
+  $effect(() => {
+    void [ready, prewarm, iframe];
+    sendPrewarm();
   });
 
   function isRecord(value: unknown): value is Record<string, unknown> {

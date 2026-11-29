@@ -2,9 +2,13 @@
  * MathJax for the card frame.
  *
  * The frame cannot reuse the SPA loader directly: the SPA loader reads `<meta name="engram-mathjax">` at typeset time, while the
- * frame replaces its whole `<head>` on every `show`, so the meta is gone by then. The URL is therefore captured once at startup,
+ * frame document is built once from its own entry, so the meta is read once at startup. The URL is therefore captured once at startup,
  * and the same self-hosted `tex-chtml-full` build is used. The loader is idempotent per window: once the script has run,
  * `window.MathJax` is reused and no second `<script>` is inserted.
+ *
+ * The script is 1.3 MB and is only needed by a face that carries math, so it is requested on demand. A parent that knows its
+ * next face will need it can ask for it in advance with a `prewarm` message: the same load then runs while the learner is
+ * still reading the question, instead of inside the show that reveals the answer.
  */
 
 const META_NAME = 'engram-mathjax';
@@ -58,6 +62,18 @@ export function readMathJaxURL(doc: Document): string {
 function existingMathJax(win: MathJaxWindow): MathJaxGlobal | null {
   const mj = win.MathJax;
   return mj && typeof mj.typesetPromise === 'function' ? mj : null;
+}
+
+/**
+ * preloadMathJax starts the loader without typesetting anything. It is the warm-up path: the returned promise settles when
+ * the script has run (or has failed), and a later typeset reuses the same instance.
+ */
+export function preloadMathJax(win: Window, doc: Document, url: string): Promise<MathJaxGlobal | null> {
+  const frameWindow = win as MathJaxWindow;
+  const existing = existingMathJax(frameWindow);
+  if (existing) return Promise.resolve(existing);
+  if (!url) return Promise.resolve(null);
+  return loadMathJax(frameWindow, doc, url);
 }
 
 function loadMathJax(win: MathJaxWindow, doc: Document, url: string): Promise<MathJaxGlobal | null> {

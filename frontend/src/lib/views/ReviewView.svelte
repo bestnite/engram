@@ -8,6 +8,7 @@
   import { toast } from '../components/ui/toast';
   import { typeset } from '../mathjax';
   import { enhanceShortcodes, stopShortcodePlayback } from '../shortcodes';
+  import { htmlMayHaveMath } from '../mathjax/face-math';
   import { reviewShortcut, reviewSwipe, type ReviewShortcut } from '../review-shortcuts';
   import CardFrame, { type CardFrameKey } from '../components/CardFrame.svelte';
   import { REVIEW_FRONT_CSS, REVIEW_BACK_CSS, REVIEW_ANSWER_CSS, faceStyle } from '../card-frame';
@@ -148,6 +149,10 @@
   // the face it shows, so once the face is there the block takes exactly that height and reserves nothing the content
   // does not need; a floor rather than an added spacer keeps a face that reports early from making the card grow twice.
   const frontReserve = $derived(frontInFrame && frontFace === null);
+  // Whether this card carries math on either face. The answer frame is mounted (and warmed) before the answer is shown, so
+  // the 1.3 MB MathJax script loads while the learner reads the question instead of while the answer is being revealed.
+  // The test is a string check for Anki's delimiters on the server-rendered faces: a false positive only costs the preload.
+  const answerMayHaveMath = $derived(htmlMayHaveMath(frontFace?.html) || htmlMayHaveMath(backFace?.html));
   // The current card's zero-based template ordinal, used for the frame body class `cardN` (N = ordinal + 1).
   let cardOrdinal = $state(0);
   // Whether the front template is a type-in placeholder without an answer spec. Such a card is self-rated like any other,
@@ -162,8 +167,6 @@
   let editHref = $state(initialEditHref);
   let renderToken = 0;
 
-  // The grading breakdown stays in the parent page: it is the only HTML container left here, so it is what gets typeset and enhanced.
-  let feedbackSection = $state<HTMLElement | null>(null);
   // The top of the answer area of the current flow (self-graded answer, short-answer comparison, graded reveal): where the
   // page scrolls when the answer appears. The branches that bind it are exclusive, so one element holds it at a time.
   let answerStart = $state<HTMLElement | null>(null);
@@ -559,10 +562,10 @@
       else reviewDone += 1;
       // The answer face goes into the frame; only the per-item breakdown stays here, so it is what gets typeset and enhanced.
       await tick();
-      await typeset([feedbackSection]);
-      enhanceShortcodes([feedbackSection]);
+      await typeset([answerStart]);
+      enhanceShortcodes([answerStart]);
       // The verdict leads the result panel, so the panel's top is the target rather than an anchor inside the answer face.
-      scrollToAnswer(feedbackSection, null);
+      scrollToAnswer(answerStart, null);
     } catch (cause) {
       error = cause;
     } finally {
@@ -1190,6 +1193,7 @@
                   mediaBase={backFace?.media_base ?? ''}
                   autoplay={backFace?.autoplay ?? false}
                   avTags={revealed ? (backFace?.av_tags ?? []) : []}
+                  prewarm={answerMayHaveMath}
                   title={$t('note_preview.back')}
                   onkey={onFrameKey}
                   onshown={(report) => onAnswerShown(report, true)}
@@ -1302,8 +1306,17 @@
                 </div>
               {/if}
             </div>
-            {#if feedback}
-              <div bind:this={feedbackSection} class="space-y-4 border-t border-input pt-4" data-testid="review-graded-result">
+            <!-- The answer frame is mounted with the prompt and stays hidden and empty until the answer is shown. Its document,
+                 its runtime and — with `prewarm` — its MathJax are then already loaded, so the revealed answer and the grading
+                 result below it both appear at once instead of after a frame load. The face is sent only when it is shown, so
+                 its audio does not start early, and the same frame serves both states: revealing and grading never mount a
+                 second document. -->
+            <div
+              bind:this={answerStart}
+              class={gradedRevealed || feedback ? 'space-y-4 border-t border-input pt-4' : 'hidden'}
+              data-testid={feedback ? 'review-graded-result' : gradedRevealed ? 'review-graded-revealed' : undefined}
+            >
+              {#if feedback}
                 <div class="flex items-center justify-between">
                   <Badge variant={verdictVariant(feedback.verdict)} class="gap-1.5 px-3 py-1 text-sm font-semibold" testId="review-graded-verdict">
                     {#if feedback.verdict === 'correct'}
@@ -1319,53 +1332,58 @@
                     {$t('review.graded.score')} · {Math.round(feedback.score * 100)}%
                   </Badge>
                 </div>
-                <div>
-                  <div class="text-xs text-zinc-500 mb-1">{$t('review.graded.answer')}</div>
-                  {#if feedback.breakdown && feedback.breakdown.length}
-                    <!-- Per-item grading: marks every item as remembered (✓) or missed (✗) in item order. -->
-                    <ul class="space-y-1.5 text-lg" data-testid="review-graded-breakdown">
-                      {#each feedback.breakdown as item, index (index)}
-                        <li class="flex items-start gap-2" data-testid="review-graded-breakdown-item" data-correct={item.correct}>
-                          {#if item.correct}
-                            <Check class="mt-1.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" strokeWidth={3} aria-label={$t('review.graded.correct')} />
-                          {:else}
-                            <X class="mt-1.5 size-4 shrink-0 text-rose-600 dark:text-rose-400" strokeWidth={3} aria-label={$t('review.graded.incorrect')} />
-                          {/if}
-                          <div class="min-w-0 break-words font-medium [&_p]:m-0">
-                            {#if item.canonical !== undefined}
-                              <span class="text-xs text-muted-foreground mr-1.5" data-testid="review-graded-canonical-label">{$t('review.graded.canonical_label')}:</span>
-                              <span>{item.canonical}</span>
-                              {#if item.alternatives && item.alternatives.length > 0}
-                                <span class="ml-2 text-sm font-normal text-muted-foreground" data-testid="review-graded-alternatives">
-                                  ({$t('review.graded.also_accepted')}: {item.alternatives.join(' / ')})
-                                </span>
-                              {/if}
-                            {:else}
-                              {@html item.answer_html}
+              {/if}
+              <div>
+                <div class="text-xs text-zinc-500 mb-1">{$t('review.graded.answer')}</div>
+                {#if feedback?.breakdown && feedback.breakdown.length}
+                  <!-- Per-item grading: marks every item as remembered (✓) or missed (✗) in item order. The items replace the answer
+                       face, so the resident frame above shows nothing and is not rendered at all. -->
+                  <ul class="space-y-1.5 text-lg" data-testid="review-graded-breakdown">
+                    {#each feedback.breakdown as item, index (index)}
+                      <li class="flex items-start gap-2" data-testid="review-graded-breakdown-item" data-correct={item.correct}>
+                        {#if item.correct}
+                          <Check class="mt-1.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" strokeWidth={3} aria-label={$t('review.graded.correct')} />
+                        {:else}
+                          <X class="mt-1.5 size-4 shrink-0 text-rose-600 dark:text-rose-400" strokeWidth={3} aria-label={$t('review.graded.incorrect')} />
+                        {/if}
+                        <div class="min-w-0 break-words font-medium [&_p]:m-0">
+                          {#if item.canonical !== undefined}
+                            <span class="text-xs text-muted-foreground mr-1.5" data-testid="review-graded-canonical-label">{$t('review.graded.canonical_label')}:</span>
+                            <span>{item.canonical}</span>
+                            {#if item.alternatives && item.alternatives.length > 0}
+                              <span class="ml-2 text-sm font-normal text-muted-foreground" data-testid="review-graded-alternatives">
+                                ({$t('review.graded.also_accepted')}: {item.alternatives.join(' / ')})
+                              </span>
                             {/if}
-                          </div>
-                        </li>
-                      {/each}
-                    </ul>
-                  {:else}
-                    <div data-testid="review-graded-answer">
-                      <!-- The grade response carries the answer HTML but no face object: the note type is the card's own, so its
-                           back face supplies the CSS and body class the frame needs. -->
-                      <CardFrame
-                        html={feedback.back?.html ?? feedback.answer_html}
-                        css={faceStyle(REVIEW_ANSWER_CSS, feedback.back?.css ?? backFace?.css)}
-                        bodyClass={feedback.back?.body_class ?? backFace?.body_class ?? 'card'}
-                        ordinal={cardOrdinal}
-                        side="answer"
-                        mediaBase={feedbackMediaBase}
-                        autoplay={feedback.back?.autoplay ?? backFace?.autoplay ?? false}
-                        avTags={feedback.back?.av_tags ?? []}
-                        title={$t('note_preview.back')}
-                        onkey={onFrameKey}
-                      />
-                    </div>
-                  {/if}
-                </div>
+                          {:else}
+                            {@html item.answer_html}
+                          {/if}
+                        </div>
+                      </li>
+                    {/each}
+                  </ul>
+                {:else}
+                  <!-- The reveal response and the grade response both carry the answer HTML but no guaranteed face object; the
+                       note type is the card's own, so its back face supplies the fallback CSS and body class the frame needs. -->
+                  <div data-testid="review-graded-answer">
+                    <CardFrame
+                      html={!gradedRevealed && !feedback ? '' : feedback ? (feedback.back?.html ?? feedback.answer_html) : revealedAnswerHTML}
+                      css={faceStyle(feedback ? REVIEW_ANSWER_CSS : REVIEW_BACK_CSS, feedback ? (feedback.back?.css ?? backFace?.css) : backFace?.css)}
+                      bodyClass={feedback ? (feedback.back?.body_class ?? backFace?.body_class ?? 'card') : (backFace?.body_class ?? 'card')}
+                      ordinal={cardOrdinal}
+                      side="answer"
+                      mediaBase={feedback ? feedbackMediaBase : revealedMediaBase}
+                      autoplay={feedback ? (feedback.back?.autoplay ?? backFace?.autoplay ?? false) : (backFace?.autoplay ?? false)}
+                      avTags={feedback ? (feedback.back?.av_tags ?? []) : revealedAVTags}
+                      prewarm={answerMayHaveMath}
+                      title={$t('note_preview.back')}
+                      onkey={onFrameKey}
+                      onshown={(report) => onAnswerShown(report, !feedback)}
+                    />
+                  </div>
+                {/if}
+              </div>
+              {#if feedback}
                 {#if feedback.given}
                   <div class="text-sm text-muted-foreground"><span class="text-xs text-zinc-500">{$t('review.graded.given')}</span> · {feedback.given}</div>
                 {/if}
@@ -1377,34 +1395,13 @@
                   <button type="button" class="flex-1 min-h-12 rounded-xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors btn-press cursor-pointer" onclick={continueNext} data-testid="review-graded-continue">{$t('review.graded.continue')}</button>
                   <button type="button" disabled={submitting} class="flex-1 min-h-12 rounded-xl border border-input hover:bg-muted font-medium disabled:opacity-50 transition-colors btn-press cursor-pointer" onclick={() => void undo()} data-testid="review-undo">{$t('review.undo')}</button>
                 </div>
-              </div>
-            {:else if gradedRevealed}
-              <div bind:this={answerStart} class="space-y-4 border-t border-input pt-4" data-testid="review-graded-revealed">
-                <div data-testid="review-graded-revealed-answer">
-                  <div class="text-xs text-zinc-500 mb-1">{$t('review.graded.answer')}</div>
-                  <div data-testid="review-graded-answer">
-                    <!-- The reveal response carries the answer HTML but no face object: the note type is the card's own, so its
-                         back face supplies the CSS and body class the frame needs. -->
-                    <CardFrame
-                      html={revealedAnswerHTML}
-                      css={faceStyle(REVIEW_ANSWER_CSS, backFace?.css)}
-                      bodyClass={backFace?.body_class ?? 'card'}
-                      ordinal={cardOrdinal}
-                      side="answer"
-                      mediaBase={revealedMediaBase}
-                      autoplay={backFace?.autoplay ?? false}
-                      avTags={revealedAVTags}
-                      title={$t('note_preview.back')}
-                      onkey={onFrameKey}
-                      onshown={(report) => onAnswerShown(report, true)}
-                    />
-                  </div>
-                </div>
+              {:else if gradedRevealed}
                 <div bind:this={actionBar} class={ACTION_BAR} data-testid="review-action-bar">
-                  <button type="button" disabled={submitting} class="w-full min-h-12 rounded-xl border border-rose-300 dark:border-rose-900 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-medium disabled:opacity-50 transition-colors cursor-pointer" onclick={() => void giveUp()} data-testid="review-graded-give-up">{$t('review.graded.give_up')}</button>
+                  <button type="button" disabled={submitting} class="w-full min-h-12 rounded-xl border border-rose-300 dark:border-rose-900 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-medium disabled:opacity-50 transition-colors btn-press cursor-pointer" onclick={() => void giveUp()} data-testid="review-graded-give-up">{$t('review.graded.give_up')}</button>
                 </div>
-              </div>
-            {:else}
+              {/if}
+            </div>
+            {#if !gradedRevealed && !feedback}
               <div bind:this={actionBar} class="{ACTION_BAR} space-y-3" data-testid="review-action-bar">
                 <!-- The answer control itself is part of the frame's front face: its markup comes from the server and it posts `answer {value}`.
                      The submit and reveal buttons stay here so the graded flow and its shortcuts keep one owner. -->
