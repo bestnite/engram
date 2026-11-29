@@ -6,7 +6,7 @@
   import { listClasses } from '../components/ui/variants';
   import { Plus, X } from '@lucide/svelte';
   import { onMount } from 'svelte';
-  import { t, localeStore, setLocale, isSupportedLocale, SUPPORTED_LOCALES, type SupportedLocale } from '../i18n';
+  import { t, localeStore, ensureCatalog, setLocale, isSupportedLocale, SUPPORTED_LOCALES, type SupportedLocale } from '../i18n';
   import {
     apiClient,
     ApiClientError,
@@ -103,6 +103,7 @@
       }
       if (isSupportedLocale(profile.locale)) {
         selectedLocale = profile.locale;
+        await ensureCatalog(profile.locale);
         setLocale(profile.locale);
       }
       if (profile.timezone) {
@@ -128,9 +129,10 @@
   /**
    * Switch the UI language: the frontend UI updates the reactive store immediately
    */
-  function handleLocaleChange(nextLocale: string): void {
+  async function handleLocaleChange(nextLocale: string): Promise<void> {
     if (isSupportedLocale(nextLocale)) {
       selectedLocale = nextLocale;
+      await ensureCatalog(nextLocale);
       setLocale(nextLocale);
       // Clear any lingering per-field language validation error
       if (fieldErrors.locale) {
@@ -182,6 +184,7 @@
       setSessionTimeZone(updated.timezone);
       if (isSupportedLocale(updated.locale)) {
         selectedLocale = updated.locale;
+        await ensureCatalog(updated.locale);
         setLocale(updated.locale);
       }
       toast.success($t('settings.profile.saved'));

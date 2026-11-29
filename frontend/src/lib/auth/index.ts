@@ -12,7 +12,7 @@ import type {
   SetupRequest,
   SetupResponse,
 } from '../api';
-import { setLocale, isSupportedLocale } from '../i18n';
+import { ensureCatalog, setLocale, isSupportedLocale } from '../i18n';
 
 export interface AuthState {
   initialized: boolean;
@@ -58,6 +58,7 @@ export async function initAuth(): Promise<SessionResponse | null> {
       error: null,
     });
     if (session.user?.locale && isSupportedLocale(session.user.locale)) {
+      await ensureCatalog(session.user.locale);
       setLocale(session.user.locale);
     }
     // The page may be reloaded into a different account; never carry the previous sidebar list into it.
@@ -111,6 +112,7 @@ export async function login(username: string, password: string): Promise<LoginRe
         error: null,
       });
       if (res.user.locale && isSupportedLocale(res.user.locale)) {
+        await ensureCatalog(res.user.locale);
         setLocale(res.user.locale);
       }
       // A new login owns a new sidebar; the previous account's list and its throttle must not survive it.
@@ -146,6 +148,7 @@ export async function completeTOTP(code: string): Promise<TOTPLoginResponse> {
         error: null,
       });
       if (res.user.locale && isSupportedLocale(res.user.locale)) {
+        await ensureCatalog(res.user.locale);
         setLocale(res.user.locale);
       }
       // A new login owns a new sidebar; the previous account's list and its throttle must not survive it.

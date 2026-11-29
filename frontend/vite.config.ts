@@ -33,6 +33,7 @@ export default defineConfig({
     },
   },
   test: {
+    setupFiles: ['src/tests/catalogs-setup.ts'],
     environment: 'node',
     include: ['src/**/*.test.ts'],
   },

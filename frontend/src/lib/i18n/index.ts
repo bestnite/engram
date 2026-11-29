@@ -6,32 +6,66 @@ import {
   DEFAULT_LOCALE,
   FALLBACK_LOCALE,
 } from './types';
-import { zhCN } from './locales/zh-CN';
-import { zhTW } from './locales/zh-TW';
-import { en } from './locales/en';
-import { ja } from './locales/ja';
-import { ko } from './locales/ko';
-import { es } from './locales/es';
-import { fr } from './locales/fr';
-import { de } from './locales/de';
-import { ptBR } from './locales/pt-BR';
-import { ru } from './locales/ru';
+/**
+ * The loaded catalogs, by locale.
+ *
+ * One locale file is roughly 130 kB of source and the app ships ten catalogs, so importing them all up front put about
+ * 312 kB of gzip into the SPA entry for every reader, who reads exactly one of them. The entry therefore loads the catalog
+ * of the current locale before it mounts, and a language switch loads the catalog it switches to before the store changes,
+ * so a reader never sees a key where a label belongs.
+ */
+const catalogs: Partial<Record<SupportedLocale, LocaleCatalog>> = {};
 
 /**
- * Language pack map
+ * The importer of each catalog. A dynamic import keeps every locale in its own chunk, and the list is written out one
+ * locale per line because Vite resolves `import()` statically: a computed path would bundle nothing.
  */
-const catalogs: Record<SupportedLocale, LocaleCatalog> = {
-  'zh-CN': zhCN,
-  'zh-TW': zhTW,
-  en,
-  ja,
-  ko,
-  es,
-  fr,
-  de,
-  'pt-BR': ptBR,
-  ru,
+const loaders: Record<SupportedLocale, () => Promise<LocaleCatalog>> = {
+  'zh-CN': () => import('./locales/zh-CN').then((module) => module.zhCN),
+  'zh-TW': () => import('./locales/zh-TW').then((module) => module.zhTW),
+  en: () => import('./locales/en').then((module) => module.en),
+  ja: () => import('./locales/ja').then((module) => module.ja),
+  ko: () => import('./locales/ko').then((module) => module.ko),
+  es: () => import('./locales/es').then((module) => module.es),
+  fr: () => import('./locales/fr').then((module) => module.fr),
+  de: () => import('./locales/de').then((module) => module.de),
+  'pt-BR': () => import('./locales/pt-BR').then((module) => module.ptBR),
+  ru: () => import('./locales/ru').then((module) => module.ru),
 };
+
+/** Bumped whenever a catalog arrives, so every derived translation function recomputes. */
+const catalogRevision = writable(0);
+
+const inFlight = new Map<SupportedLocale, Promise<void>>();
+
+/**
+ * registerCatalog installs one catalog without loading it. The test setup fills every locale this way, so a case can assert
+ * labels without going through a dynamic import.
+ */
+export function registerCatalog(locale: SupportedLocale, catalog: LocaleCatalog): void {
+  catalogs[locale] = catalog;
+  catalogRevision.update((revision) => revision + 1);
+}
+
+/**
+ * ensureCatalog loads the catalog of one locale and resolves once it is installed; repeated calls share one load. A failed
+ * load leaves the locale unregistered, and every lookup then falls back to the key itself, which is a readable label rather
+ * than a broken page.
+ */
+export function ensureCatalog(locale: SupportedLocale): Promise<void> {
+  if (catalogs[locale]) return Promise.resolve();
+  const running = inFlight.get(locale);
+  if (running) return running;
+  const load = loaders[locale]()
+    .then((catalog) => {
+      catalogs[locale] = catalog;
+      catalogRevision.update((revision) => revision + 1);
+    })
+    .catch(() => {})
+    .finally(() => inFlight.delete(locale));
+  inFlight.set(locale, load);
+  return load;
+}
 
 /**
  * Check whether a language code is supported
@@ -139,9 +173,11 @@ export const localeStore = writable<SupportedLocale>(detectInitialLocale());
  * Switch language
  */
 export function setLocale(locale: SupportedLocale): void {
-  if (isSupportedLocale(locale)) {
-    localeStore.set(locale);
-  }
+  if (!isSupportedLocale(locale)) return;
+  localeStore.set(locale);
+  // A caller that can wait loads the catalog first with `ensureCatalog`, so the store changes with the labels already in
+  // place; when it does not, the load starts here and the labels appear as soon as it lands.
+  void ensureCatalog(locale);
 }
 
 /**
@@ -159,8 +195,8 @@ export function formatMessage(
   key: string,
   params?: Record<string, string | number>
 ): string {
-  const catalog = catalogs[locale] || catalogs[DEFAULT_LOCALE];
-  let text = catalog[key] || catalogs[DEFAULT_LOCALE][key] || key;
+  const catalog = catalogs[locale];
+  let text = catalog?.[key] ?? catalogs[DEFAULT_LOCALE]?.[key] ?? key;
 
   if (params) {
     // A count-driven key carries one entry per plural category this language selects
@@ -170,7 +206,7 @@ export function formatMessage(
     const count = pluralCount(params);
     if (count !== null) {
       const category = new Intl.PluralRules(locale).select(count);
-      text = catalog[`${key}.${category}`] || text;
+      text = catalog?.[`${key}.${category}`] ?? text;
     }
     for (const [k, v] of Object.entries(params)) {
       // A function replacement keeps `$&`, `$'`, `` $` `` and `$$` in the value literal: a string
@@ -198,7 +234,7 @@ function pluralCount(params: Record<string, string | number>): number | null {
 /**
  * Reactive translation store derived value
  */
-export const t = derived(localeStore, ($locale) => {
+export const t = derived([localeStore, catalogRevision], ([$locale]) => {
   return (key: string, params?: Record<string, string | number>): string => {
     return formatMessage($locale, key, params);
   };

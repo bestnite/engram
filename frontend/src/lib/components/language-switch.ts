@@ -1,7 +1,7 @@
 import { get } from 'svelte/store';
 import { authStore } from '../auth';
 import { apiClient } from '../api';
-import { isSupportedLocale, localeStore, setLocale } from '../i18n';
+import { ensureCatalog, isSupportedLocale, localeStore, setLocale } from '../i18n';
 import { clearLanguageInURL, setLanguageInURL } from '../i18n/url';
 
 /**
@@ -19,6 +19,8 @@ export async function switchLocale(value: string): Promise<boolean> {
   if (!isSupportedLocale(value)) return true;
   const previous = get(localeStore);
   if (value === previous) return true;
+  // The labels of the new language must be in place before the store changes, or the page would paint keys for a moment.
+  await ensureCatalog(value);
   setLocale(value);
 
   if (!get(authStore).authenticated) {
@@ -31,6 +33,7 @@ export async function switchLocale(value: string): Promise<boolean> {
     await apiClient.updateLocale(value);
     return true;
   } catch {
+    await ensureCatalog(previous);
     setLocale(previous);
     return false;
   }

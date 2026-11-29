@@ -18,6 +18,7 @@ export default defineConfig({
     conditions: ['browser'],
   },
   test: {
+    setupFiles: ['src/tests/catalogs-setup.ts'],
     environment: 'happy-dom',
     include: ['src/tests/*.client.ts'],
   },
