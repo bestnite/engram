@@ -26,7 +26,7 @@ type shellAsset struct {
 	hash        string
 	etag        string
 	contentType string
-	data        []byte
+	staticBody
 }
 
 // SPA manages the embedded production build output of the Svelte SPA.
@@ -138,7 +138,7 @@ func NewShell(subFS fs.FS) (*Shell, error) {
 			hash:        h,
 			etag:        etag,
 			contentType: ct,
-			data:        data,
+			staticBody:  newStaticBody(ct, data),
 		}
 		shell.assets[cleanPath] = asset
 		if strings.HasPrefix(cleanPath, "assets/") {
@@ -404,19 +404,12 @@ func (s *Shell) ServeAsset(c *gin.Context) {
 		return
 	}
 
-	if c.GetHeader("If-None-Match") == asset.etag {
-		c.Status(http.StatusNotModified)
-		return
-	}
-
-	c.Header("Cache-Control", "public, max-age=31536000, immutable")
-	c.Header("ETag", asset.etag)
 	// The card frame document is served with sandbox="allow-scripts" and no allow-same-origin, so its origin is opaque
 	// ("null") and Vite's module scripts and crossorigin stylesheets are cross-origin requests that need this header.
 	// The assets are public, content-hashed and carry no credentials, so a wildcard origin exposes nothing a plain GET
 	// would not. Without it the frame runtime never loads and no card face renders.
 	c.Header("Access-Control-Allow-Origin", "*")
-	c.Data(http.StatusOK, asset.contentType, asset.data)
+	serveStaticBody(c, asset.contentType, asset.etag, &asset.staticBody)
 }
 
 // ServeIndex serves the SPA HTML entry, using revalidation/no-cache to avoid long-lived caching of stale references.

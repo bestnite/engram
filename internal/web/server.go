@@ -341,10 +341,13 @@ func New(addr string, deps Deps) (*Server, error) {
 	router.GET("/healthz", s.healthz)
 	router.GET("/", s.homeRoute)
 	router.GET(staticPathPrefix+":hash/*filepath", s.assets.Serve)
+	router.HEAD(staticPathPrefix+":hash/*filepath", s.assets.Serve)
 	// MathJax loads its CHTML web fonts by a path relative to the script URL; the fonts cannot carry one shared content
 	// hash, so the whole MathJax tree is also served at this stable path (configured as MathJax's fontURL).
 	router.GET("/static/mathjax/*filepath", s.assets.ServeTree("js/mathjax/"))
+	router.HEAD("/static/mathjax/*filepath", s.assets.ServeTree("js/mathjax/"))
 	router.GET("/assets/*filepath", s.shell.ServeAsset)
+	router.HEAD("/assets/*filepath", s.shell.ServeAsset)
 	// The review iframe page: a separate, minimal document owned by the frame runtime, not the SPA shell. Its version segment only
 	// busts the iframe cache; see registerCardFrameRoutes.
 	s.registerCardFrameRoutes(router)

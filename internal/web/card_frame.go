@@ -16,6 +16,7 @@ const cardFramePath = "/card-frame/:version"
 // state, its parent page does the authenticated requests, and the runtime reads no cookie.
 func (s *Server) registerCardFrameRoutes(router *gin.Engine) {
 	router.GET(cardFramePath, s.cardFrame)
+	router.HEAD(cardFramePath, s.cardFrame)
 }
 
 // frameCSP builds the policy of one sandboxed frame document. Both frame documents render untrusted note content inside an
@@ -91,5 +92,5 @@ func (s *Server) cardFrame(c *gin.Context) {
 	// revalidated instead of cached for a year like the immutable assets it points at.
 	h.Set("Cache-Control", "no-cache, must-revalidate")
 	h.Set("ETag", etag)
-	c.Data(http.StatusOK, "text/html; charset=utf-8", body)
+	writeBodyOrHead(c, "text/html; charset=utf-8", body)
 }

@@ -15,6 +15,7 @@ const editFramePath = "/edit-frame/:version"
 // token, and hands uploaded files to the frame's upload callback.
 func (s *Server) registerEditFrameRoutes(router *gin.Engine) {
 	router.GET(editFramePath, s.editFrame)
+	router.HEAD(editFramePath, s.editFrame)
 }
 
 // editFrameCSP builds the editing frame's policy. It is the card frame's policy with a narrower script-src: the origin
@@ -59,5 +60,5 @@ func (s *Server) editFrame(c *gin.Context) {
 
 	h.Set("Cache-Control", "no-cache, must-revalidate")
 	h.Set("ETag", etag)
-	c.Data(http.StatusOK, "text/html; charset=utf-8", body)
+	writeBodyOrHead(c, "text/html; charset=utf-8", body)
 }

@@ -28,9 +28,10 @@ const staticPathPrefix = "/static/v/"
 
 // asset is the metadata of one embedded asset.
 type asset struct {
-	hash string
-	url  string
-	data []byte
+	hash        string
+	url         string
+	contentType string
+	staticBody
 }
 
 // Assets is the asset manifest: logical path → hashed URL, and it also serves content by URL.
@@ -67,10 +68,15 @@ func LoadAssets() (*Assets, error) {
 func newAsset(logical string, data []byte) *asset {
 	sum := sha256.Sum256(data)
 	h := hex.EncodeToString(sum[:4])
+	contentType := mime.TypeByExtension(path.Ext(logical))
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
 	return &asset{
-		hash: h,
-		url:  staticPathPrefix + h + "/" + logical,
-		data: data,
+		hash:        h,
+		url:         staticPathPrefix + h + "/" + logical,
+		contentType: contentType,
+		staticBody:  newStaticBody(contentType, data),
 	}
 }
 
@@ -117,17 +123,11 @@ func (a *Assets) ServeTree(prefix string) gin.HandlerFunc {
 			c.Status(http.StatusNotFound)
 			return
 		}
-		contentType := mime.TypeByExtension(path.Ext(logical))
-		if contentType == "" {
-			contentType = "application/octet-stream"
-		}
-		c.Header("Cache-Control", "public, max-age=31536000, immutable")
-		c.Header("ETag", `"`+f.hash+`"`)
 		// The card frame is sandboxed without allow-same-origin, so its document has an opaque origin and a web font
 		// request from it is cross-origin. The tree is public, immutable content, so a wildcard lets those fonts load
 		// without exposing anything a plain GET would not.
 		c.Header("Access-Control-Allow-Origin", "*")
-		c.Data(http.StatusOK, contentType, f.data)
+		serveStaticBody(c, f.contentType, `"`+f.hash+`"`, &f.staticBody)
 	}
 }
 
@@ -140,11 +140,5 @@ func (a *Assets) Serve(c *gin.Context) {
 		c.Status(http.StatusNotFound)
 		return
 	}
-	contentType := mime.TypeByExtension(path.Ext(logical))
-	if contentType == "" {
-		contentType = "application/octet-stream"
-	}
-	c.Header("Cache-Control", "public, max-age=31536000, immutable")
-	c.Header("ETag", `"`+f.hash+`"`)
-	c.Data(http.StatusOK, contentType, f.data)
+	serveStaticBody(c, f.contentType, `"`+f.hash+`"`, &f.staticBody)
 }
