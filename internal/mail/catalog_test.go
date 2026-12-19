@@ -109,6 +109,31 @@ func TestResolveEnabledLocksClassA(t *testing.T) {
 	}
 }
 
+// TestResolveEnabledForAccountTestAccount asserts the test-account rule: class-A mail resolves
+// off for a test account even though it is locked on for normal accounts, while optional classes
+// keep their normal default and explicit-choice behaviour.
+func TestResolveEnabledForAccountTestAccount(t *testing.T) {
+	choices := map[string]bool{
+		string(TypeDeckShared):     false,
+		string(TypeReviewReminder): true,
+	}
+	for _, def := range Catalog() {
+		got := ResolveEnabledForAccount(choices, def.Type, true)
+		if def.Class == ClassSecurity {
+			if got {
+				t.Errorf("test account resolved class-A type %q enabled", def.Type)
+			}
+			if normal := ResolveEnabledForAccount(choices, def.Type, false); !normal {
+				t.Errorf("normal account resolved class-A type %q disabled", def.Type)
+			}
+			continue
+		}
+		if want := ResolveEnabled(choices, def.Type); got != want {
+			t.Errorf("test account type %q = %v, want the normal optional resolution %v", def.Type, got, want)
+		}
+	}
+}
+
 // TestResolveEnabledHonorsOptionalChoices asserts the disableable types: an explicit choice wins, and
 // when absent it falls back to the default.
 func TestResolveEnabledHonorsOptionalChoices(t *testing.T) {

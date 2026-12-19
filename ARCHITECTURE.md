@@ -58,14 +58,15 @@ There is no top-level `test/` directory. Integration tests live beside the code 
 | `internal/reviewday` | Leaf package with the single definition of a user's review day: timezone resolution (unknown names fall back to UTC), the day cutoff hour, the review-day boundaries, and the `YYYY-MM-DD` day string written to `reviews.review_day`. Grading, burying, budgets, statistics, reminders and digests all read it. |
 | `internal/schedule` | The go-fsrs wrapper: card state machine, queue builder, daily budgets, review submission, and undo. |
 | `internal/auth` | Local accounts, password hashing, sessions, CSRF, TOTP, OIDC, API keys, roles, and deck access checks. |
+| `internal/geoip` | Leaf package that reads a local MaxMind GeoLite2-City MMDB and resolves public client IPs to a localized display location. Lookups are optional presentation enrichment: an empty or unreadable database yields no location, and the reader reloads when the file's modification time or size changes. |
 | `internal/api` | `/api/v1` REST handlers, their authentication and rate-limit middleware, and the service layer (`service.go` and the methods on `API`) that REST and MCP share. |
 | `internal/mcp` | The built-in MCP server at `/mcp` (streamable HTTP). It accepts API keys only, and every tool calls an `internal/api` service method. |
-| `internal/web` | The gin router: security headers, session and locale middleware, the session-and-CSRF JSON endpoints the SPA uses, the admin API, media proxying, the SPA shell, and the not-found fallback. It mounts `internal/api` and `internal/mcp`. |
+| `internal/web` | The gin router: security headers, session and locale middleware, the session-and-CSRF JSON endpoints the SPA uses (including the security page's active-session list and revoke actions), the admin API (including the test-account toggle), media proxying, the SPA shell, and the not-found fallback. It mounts `internal/api` and `internal/mcp`. |
 | `internal/media` | Local media storage around `store.MediaStore.Put`: streaming and validating uploads, serving files, and reclaiming orphans. |
 | `internal/mediatype` | Leaf package with the media classification (image, audio, video, font, script, style, other) and the mime-to-extension table shared by `internal/media` and `internal/store`. |
 | `internal/texmath` | The single rule for locating TeX math, shared by `internal/mailstyle` and the store's migration Markdown step. |
 | `internal/i18n` | Server-side translation catalogs (`internal/i18n/locales/*.yaml`), request language resolution, and the localiser placed in the request context. |
-| `internal/mail` | Mail templates (built-in HTML defaults and admin overrides share one renderer), the fixed inline-styled HTML shell, the outbox, SMTP transport, and the delivery worker with backoff retry. `Mailer` is the single send path: it checks SMTP and the recipient's preference, resolves the site name and template, adds the footer and the unsubscribe link, and enqueues. The web layer builds the process's one `Mailer` and the reminder and digest workers receive it from `cmd/engram`. Rendering is four steps: placeholders become salted tokens, tokens become HTML-escaped values, the plain-text part comes from `notetype.PlainText`, and the fixed shell is applied. Nothing is sanitised and no Markdown is parsed at send time: administrators write HTML/CSS, and the built-in bodies carry the inline styles. |
+| `internal/mail` | Mail templates (built-in HTML defaults and admin overrides share one renderer), the fixed inline-styled HTML shell, the outbox, SMTP transport, and the delivery worker with backoff retry. `Mailer` is the single send path: it checks SMTP and the recipient's preference (including the test-account suppression of class-A security mail), resolves the site name and template, adds the footer and the unsubscribe link, and enqueues. The web layer builds the process's one `Mailer` and the reminder and digest workers receive it from `cmd/engram`. Rendering is four steps: placeholders become salted tokens, tokens become HTML-escaped values, the plain-text part comes from `notetype.PlainText`, and the fixed shell is applied. Nothing is sanitised and no Markdown is parsed at send time: administrators write HTML/CSS, and the built-in bodies carry the inline styles. |
 | `internal/mailstyle` | Leaf package holding the inline style map of a mail body and the one Markdown-to-HTML conversion used by the store's template migration. The built-in bodies and the migration read the same styles, so a converted custom template keeps the delivered look. |
 | `internal/reminder` | Worker that emails users who have new or due review cards available in their study queue. |
 | `internal/digest` | Worker that sends the weekly digest email. |
@@ -80,8 +81,8 @@ There is no top-level `test/` directory. Integration tests live beside the code 
 Imports between internal packages, as reported by `go list`:
 
 ```
-cmd/engram → web, api, mcp, auth, config, digest, i18n, jobs, mail, media, reminder, retention, store, worker
-web        → answer, api, mcp, auth, config, i18n, jobs, mail, media, mediatype, notetype, reminder, reviewday, schedule, store, worker
+cmd/engram → web, api, mcp, auth, config, digest, geoip, i18n, jobs, mail, media, reminder, retention, store, worker
+web        → answer, api, mcp, auth, config, geoip, i18n, jobs, mail, media, mediatype, notetype, reminder, reviewday, schedule, store, worker
 mcp        → api, store
 api        → answer, auth, media, notetype, retention, reviewday, schedule, store, urlfetch
 digest     → i18n, mail, reminder, reviewday, schedule, store, worker
@@ -95,7 +96,7 @@ media      → mediatype, store
 store      → anki, answer, mailstyle, mediatype, notetype, reviewday, texmath
 answer     → notetype
 retention  → worker
-anki, config, i18n, mediatype, notetype, reviewday, texmath, urlfetch, worker, pgtest → (no internal imports)
+anki, config, geoip, i18n, mediatype, notetype, reviewday, texmath, urlfetch, worker, pgtest → (no internal imports)
 ```
 
 Regenerate it with

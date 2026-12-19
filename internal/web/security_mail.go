@@ -103,9 +103,15 @@ func (s *Server) notifyNewDeviceLogin(c *gin.Context, u *store.User) {
 	if known {
 		return
 	}
+	ip := strings.TrimSpace(c.ClientIP())
+	vars := mail.Vars{"ip": ip, "time": mailTime(now, u)}
+	if location := s.locationText(ip, u.Locale); location != "" {
+		vars["location"] = location
+	}
 	s.sendMail(ctx, s.userLocalizer(u), mail.Mail{
 		Type: mail.TypeNewDeviceLogin, To: u.Email, UserID: u.ID,
-		Vars: mail.Vars{"ip": strings.TrimSpace(c.ClientIP()), "time": mailTime(now, u)},
+		TestAccount: u.IsTestAccount(),
+		Vars:        vars,
 	})
 }
 
@@ -118,7 +124,8 @@ func (s *Server) notifyCredentialChanged(ctx context.Context, u *store.User, kin
 	loc := s.userLocalizer(u)
 	s.sendMail(ctx, loc, mail.Mail{
 		Type: mail.TypeCredentialChanged, To: u.Email, UserID: u.ID,
-		Vars: mail.Vars{"what": loc.T("mail.notice.credential." + kind)},
+		TestAccount: u.IsTestAccount(),
+		Vars:        mail.Vars{"what": loc.T("mail.notice.credential." + kind)},
 	})
 }
 
@@ -132,7 +139,8 @@ func (s *Server) notifyEmailChanged(ctx context.Context, u *store.User) {
 	loc := s.userLocalizer(u)
 	s.sendMail(ctx, loc, mail.Mail{
 		Type: mail.TypeCredentialChanged, To: u.Email, UserID: u.ID,
-		Vars: mail.Vars{"what": loc.T("mail.notice.credential.email")},
+		TestAccount: u.IsTestAccount(),
+		Vars:        mail.Vars{"what": loc.T("mail.notice.credential.email")},
 	})
 }
 
@@ -145,7 +153,8 @@ func (s *Server) notifyAccountStatus(ctx context.Context, u *store.User, status 
 	loc := s.userLocalizer(u)
 	s.sendMail(ctx, loc, mail.Mail{
 		Type: mail.TypeAccountStatus, To: u.Email, UserID: u.ID,
-		Vars: mail.Vars{"status": loc.T("mail.notice.account." + status)},
+		TestAccount: u.IsTestAccount(),
+		Vars:        mail.Vars{"status": loc.T("mail.notice.account." + status)},
 	})
 }
 
@@ -164,6 +173,7 @@ func (s *Server) sendEmailVerification(c *gin.Context, u *store.User) bool {
 	}
 	return s.sendMail(ctx, s.userLocalizer(u), mail.Mail{
 		Type: mail.TypeEmailVerification, To: u.Email, UserID: u.ID,
+		TestAccount: u.IsTestAccount(),
 		Vars: mail.Vars{
 			"url":     s.absoluteURL(c, "/verify-email?token="+url.QueryEscape(token)),
 			"expires": mailTime(now.Add(auth.EmailVerifyTTL), u),
@@ -188,6 +198,7 @@ func (s *Server) sendEmailChangeConfirmation(c *gin.Context, u *store.User, newE
 	}
 	return s.sendMail(ctx, s.userLocalizer(u), mail.Mail{
 		Type: mail.TypeEmailVerification, Variant: mail.VariantEmailChange, To: newEmail, UserID: u.ID,
+		TestAccount: u.IsTestAccount(),
 		Vars: mail.Vars{
 			"url":     s.absoluteURL(c, "/confirm-email-change?token="+url.QueryEscape(token)),
 			"expires": mailTime(now.Add(auth.EmailChangeTTL), u),

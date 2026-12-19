@@ -110,6 +110,11 @@ type Mail struct {
 	// UserID is the recipient's account. For an optional type it receives the unsubscribe token; 0 means the recipient
 	// has no account (an invite to an outside address) and the mail carries no unsubscribe link.
 	UserID uint64
+	// TestAccount marks the recipient as a test account: class-A security mail is never enqueued,
+	// even though class A is normally locked on. Senders must copy the flag from the recipient's
+	// already-loaded user row; looking it up here would miss the account-deleted notice, whose user
+	// row is already gone.
+	TestAccount bool
 	// Vars are the variable values; "site" and "unsubscribe_url" are filled in by the mailer.
 	Vars Vars
 	// BaseURL overrides the configured base for the unsubscribe link, for a sender that derived the site root from the
@@ -168,7 +173,8 @@ const (
 	SendQueued SendResult = iota
 	// SendNotConfigured means SMTP is not configured, so nothing was queued.
 	SendNotConfigured
-	// SendOptedOut means the recipient turned the type off (or never turned on a type that defaults to off).
+	// SendOptedOut means the recipient turned the type off, never turned on a type that defaults
+	// to off, or is a test account receiving class-A security mail.
 	SendOptedOut
 	// SendFailed means the type is unknown or enqueueing failed; the cause is logged.
 	SendFailed
@@ -194,10 +200,10 @@ func (c *Mailer) Send(ctx context.Context, lc Localizer, m Mail) SendResult {
 		c.logger.Error("mail: unknown mail type", "mail_type", string(m.Type), "user_id", m.UserID)
 		return SendFailed
 	}
-	enabled, err := c.Enabled(ctx, m.UserID, m.Type)
+	enabled, err := c.enabledForAccount(ctx, m.UserID, m.Type, m.TestAccount)
 	if err != nil {
 		c.logger.Error("mail: load email preferences failed", "user_id", m.UserID, "mail_type", string(m.Type), "error", err)
-		enabled = ResolveEnabled(nil, m.Type)
+		enabled = ResolveEnabledForAccount(nil, m.Type, m.TestAccount)
 	}
 	if !enabled {
 		return SendOptedOut
@@ -215,14 +221,21 @@ func (c *Mailer) Send(ctx context.Context, lc Localizer, m Mail) SendResult {
 // Enabled reports whether the user receives mail of type t: the user's own choice when they made one, the type's
 // default otherwise. Preferences are read on every call so turning a type off takes effect immediately.
 func (c *Mailer) Enabled(ctx context.Context, userID uint64, t Type) (bool, error) {
+	return c.enabledForAccount(ctx, userID, t, false)
+}
+
+// enabledForAccount is the one preference decision used by Send and the preferences API. It
+// applies the catalog rules for the recipient's account kind, so a sender and the settings page
+// can never disagree about whether a type is on.
+func (c *Mailer) enabledForAccount(ctx context.Context, userID uint64, t Type, testAccount bool) (bool, error) {
 	if userID == 0 {
-		return ResolveEnabled(nil, t), nil
+		return ResolveEnabledForAccount(nil, t, testAccount), nil
 	}
 	choices, err := store.NewEmailPrefStore(c.db).Choices(ctx, userID)
 	if err != nil {
 		return false, err
 	}
-	return ResolveEnabled(choices, t), nil
+	return ResolveEnabledForAccount(choices, t, testAccount), nil
 }
 
 // SiteName is the name a mail is signed with: the admin-configured site name, or the language pack's app name.

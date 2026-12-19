@@ -17,7 +17,7 @@
   import { listClasses, menuClasses } from '../../components/ui/variants';
   import { toast } from '../../components/ui/toast';
   import { DropdownMenu } from 'bits-ui';
-  import { Ban, CheckCircle, Copy, HardDrive, KeyRound, LogOut, MoreHorizontal, Plus, RefreshCw, Search, Shield, Trash2, User, Users, X } from '@lucide/svelte';
+  import { Ban, CheckCircle, Copy, FlaskConical, HardDrive, KeyRound, LogOut, MoreHorizontal, Plus, RefreshCw, Search, Shield, Trash2, User, Users, X } from '@lucide/svelte';
   import EmptyState from '../../components/ui/EmptyState.svelte';
 
   interface Props {
@@ -79,6 +79,7 @@
       save_failed: 'admin.users.notice.save_failed',
       create_failed: 'admin.users.notice.create_failed',
       invalid_quota: 'admin.users.quota.invalid',
+      test_account_admin: 'admin.users.test_account.admin_forbidden',
     };
     return map[code] || 'admin.users.notice.save_failed';
   }
@@ -168,6 +169,20 @@
   async function changeRole(u: AdminUser, role: string): Promise<void> {
     await confirmThen('admin.users.confirm_role', async () => {
       await apiClient.setAdminUserRole(u.id, role);
+      notice = 'admin.users.notice.updated';
+    });
+  }
+
+  async function toggleTestAccount(u: AdminUser): Promise<void> {
+    const enabling = !u.test_account;
+    const confirmed = await askConfirm({
+      title: $t(enabling ? 'admin.users.test_account.confirm_set' : 'admin.users.test_account.confirm_unset'),
+      description: $t(enabling ? 'admin.users.test_account.confirm_set_desc' : 'admin.users.test_account.confirm_unset_desc'),
+      destructive: enabling,
+    });
+    if (!confirmed) return;
+    await run(async () => {
+      await apiClient.setAdminUserTestAccount(u.id, enabling);
       notice = 'admin.users.notice.updated';
     });
   }
@@ -349,7 +364,12 @@
             {#each view.users as u (u.id)}
               <tr data-testid="admin-users-row-{u.id}" class="transition-colors hover:bg-muted/40">
                 <td class="px-4 py-2.5">
-                  <div class="font-medium text-foreground">{u.username}</div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-medium text-foreground">{u.username}</span>
+                    {#if u.test_account}
+                      <Badge variant="warning" testId="admin-users-test-badge-{u.id}">{$t('admin.users.test_account.badge')}</Badge>
+                    {/if}
+                  </div>
                   <div class="text-[13px] text-muted-foreground">{u.email}</div>
                 </td>
                 <td class="px-4 py-2.5"><Badge variant={u.role === 'admin' ? 'info' : 'neutral'}>{roleLabel(u.role)}</Badge></td>
@@ -380,6 +400,12 @@
                         <DropdownMenu.Item class={menuClasses.item} data-testid="admin-users-role-{u.id}" onSelect={() => changeRole(u, u.role === 'admin' ? 'user' : 'admin')}>
                           {#if u.role === 'admin'}<User aria-hidden="true" />{$t('admin.users.make_user')}{:else}<Shield aria-hidden="true" />{$t('admin.users.make_admin')}{/if}
                         </DropdownMenu.Item>
+                        {#if u.role !== 'admin'}
+                          <DropdownMenu.Item class={menuClasses.item} data-testid="admin-users-test-account-{u.id}" onSelect={() => toggleTestAccount(u)}>
+                            <FlaskConical aria-hidden="true" />
+                            {#if u.test_account}{$t('admin.users.test_account.unset')}{:else}{$t('admin.users.test_account.set')}{/if}
+                          </DropdownMenu.Item>
+                        {/if}
                         <DropdownMenu.Item class={menuClasses.item} data-testid="admin-users-password-{u.id}" onSelect={() => resetPassword(u)}>
                           <KeyRound aria-hidden="true" />{$t('admin.users.reset_password')}
                         </DropdownMenu.Item>

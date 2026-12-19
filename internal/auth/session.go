@@ -136,12 +136,15 @@ func (m *Manager) StartSession(ctx context.Context, c *gin.Context, userID uint6
 		return nil, err
 	}
 	now := m.now()
+	ip, userAgent := sessionClientMeta(c)
 	sess := &store.Session{
 		ID:        id,
 		UserID:    userID,
 		CSRFToken: csrf,
 		CreatedAt: now,
 		ExpiresAt: now.Add(m.ttl),
+		IP:        ip,
+		UserAgent: userAgent,
 	}
 	if err := m.sessions.Create(ctx, sess); err != nil {
 		return nil, err
@@ -177,18 +180,54 @@ func (m *Manager) RotateSession(ctx context.Context, c *gin.Context, userID uint
 		return nil, err
 	}
 	now := m.now()
+	ip, userAgent := sessionClientMeta(c)
 	sess := &store.Session{
 		ID:        id,
 		UserID:    userID,
 		CSRFToken: csrf,
 		CreatedAt: now,
 		ExpiresAt: now.Add(m.ttl),
+		IP:        ip,
+		UserAgent: userAgent,
 	}
 	if err := m.sessions.Rotate(ctx, oldSessionID, sess, now); err != nil {
 		return nil, err
 	}
 	m.setCookie(c, id)
 	return sess, nil
+}
+
+// SessionHandle returns the opaque, stable handle the active-session list exposes in place of the
+// session ID. The session ID itself is a bearer credential stored in the cookie, so it must never
+// leave the server; an HMAC under the session-signing secret gives the page a revocable reference.
+func (m *Manager) SessionHandle(sessionID string) string {
+	mac := hmac.New(sha256.New, m.secret)
+	mac.Write([]byte("session-handle:"))
+	mac.Write([]byte(sessionID))
+	sum := mac.Sum(nil)
+	return base64.RawURLEncoding.EncodeToString(sum[:16])
+}
+
+// sessionClientMeta captures the address and User-Agent of the request that creates a session.
+// The values are display-only and live on the session row until expiry; the User-Agent is capped
+// so an oversized header cannot bloat every active session row.
+func sessionClientMeta(c *gin.Context) (*string, *string) {
+	if c == nil {
+		return nil, nil
+	}
+	ip := strings.TrimSpace(c.ClientIP())
+	ua := strings.TrimSpace(c.GetHeader("User-Agent"))
+	if len(ua) > 512 {
+		ua = ua[:512]
+	}
+	return optionalString(ip), optionalString(ua)
+}
+
+func optionalString(v string) *string {
+	if v == "" {
+		return nil
+	}
+	return &v
 }
 
 // RevokeAllForUser revokes all sessions of a user: password change, disable and forced logout go through here.

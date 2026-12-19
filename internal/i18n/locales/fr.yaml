@@ -153,6 +153,8 @@
   translation: "**Heure :** {{.time}}"
 - id: mail.notice.new_device.ip
   translation: "**Adresse IP :** {{.ip}}"
+- id: mail.notice.new_device.location
+  translation: "**Emplacement :** {{.location}}"
 - id: mail.notice.new_device.note
   translation: "S'il s'agit de vous, aucune action n'est nécessaire. Sinon, changez immédiatement votre mot de passe et vérifiez vos sessions actives."
 - id: mail.notice.credential.subject

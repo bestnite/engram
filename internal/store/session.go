@@ -34,6 +34,19 @@ func (s *SessionStore) ByID(ctx context.Context, id string) (*Session, error) {
 	return &sess, nil
 }
 
+// ListActiveForUser returns a user's active sessions: not revoked and not yet expired. Ordering is
+// left to the caller because the active-session page puts the current session first.
+func (s *SessionStore) ListActiveForUser(ctx context.Context, userID uint64, now time.Time) ([]Session, error) {
+	var rows []Session
+	if err := s.db.WithContext(ctx).
+		Where("user_id = ? AND revoked_at IS NULL AND expires_at > ?", userID, now).
+		Order("created_at ASC").
+		Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("list active sessions: %w", err)
+	}
+	return rows, nil
+}
+
 // Revoke revokes one session (logout). Calling it again on an already revoked session is idempotent.
 func (s *SessionStore) Revoke(ctx context.Context, id string, at time.Time) error {
 	if err := s.db.WithContext(ctx).Model(&Session{}).

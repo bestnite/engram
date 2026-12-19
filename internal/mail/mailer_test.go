@@ -80,6 +80,37 @@ func TestMailerSendGates(t *testing.T) {
 	}
 }
 
+// TestMailerSendSuppressesClassAForTestAccount asserts the send-side half of the test-account
+// rule: every class-A type is dropped even with the class locked on, while an optional class-B
+// type still sends when its preference is on.
+func TestMailerSendSuppressesClassAForTestAccount(t *testing.T) {
+	db := testDB(t)
+	outbox := &recordingOutbox{configured: true}
+	m := NewMailer(MailerDeps{DB: db, Outbox: outbox})
+	for _, def := range Catalog() {
+		if def.Class != ClassSecurity {
+			continue
+		}
+		got := m.Send(context.Background(), echoLocalizer{}, Mail{
+			Type: def.Type, To: "test@example.com", UserID: 1, TestAccount: true,
+			Vars: Vars{"url": "/r", "expires": "x"},
+		})
+		if got != SendOptedOut {
+			t.Errorf("Send(test account, %s) = %v, want SendOptedOut", def.Type, got)
+		}
+	}
+	if len(outbox.msgs) != 0 {
+		t.Fatalf("test account queued %d messages, want 0", len(outbox.msgs))
+	}
+	got := m.Send(context.Background(), echoLocalizer{}, Mail{
+		Type: TypeInvite, To: "test@example.com", UserID: 1, TestAccount: true,
+		Vars: Vars{"url": "/invite"},
+	})
+	if got != SendQueued || len(outbox.msgs) != 1 {
+		t.Errorf("optional type for test account = %v (%d messages), want SendQueued with 1 message", got, len(outbox.msgs))
+	}
+}
+
 // TestMailerComposeSiteAndUnsubscribe pins what Compose decides on the sender's behalf: the site name (the admin's
 // setting over the language pack) and the unsubscribe link, which needs an optional type, an account, a token service
 // and an absolute site root.

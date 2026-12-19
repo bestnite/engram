@@ -34,6 +34,9 @@ const (
 	KeyAutoMigrate         Key = "auto_migrate"
 	KeyBootstrapAdminEmail Key = "bootstrap_admin_email"
 	KeyMediaDir            Key = "media_dir"
+	// KeyGeoIPDBPath is the path to an optional MaxMind GeoLite2-City MMDB file. Empty disables
+	// location display everywhere; a configured but unreadable file is logged and also disables it.
+	KeyGeoIPDBPath Key = "geoip_db_path"
 	// KeyTrustedProxies is the list of proxy addresses allowed to rewrite ClientIP() (comma-separated IPs or CIDRs).
 	// Empty by default = no proxy is trusted.
 	KeyTrustedProxies Key = "trusted_proxies"
@@ -60,6 +63,7 @@ var fields = map[Key]field{
 	KeyAutoMigrate:         {env: "AUTO_MIGRATE", def: "1"},
 	KeyBootstrapAdminEmail: {env: "BOOTSTRAP_ADMIN_EMAIL"},
 	KeyMediaDir:            {env: "MEDIA_DIR", def: "data/media"},
+	KeyGeoIPDBPath:         {env: "GEOIP_DB_PATH"},
 	KeyTrustedProxies:      {env: "TRUSTED_PROXIES"},
 	KeyOptimizerPath:       {env: "OPTIMIZER_PATH"},
 }

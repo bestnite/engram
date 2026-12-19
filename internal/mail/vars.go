@@ -54,6 +54,7 @@ var mailVars = map[Type][]VarSpec{
 		{Name: "username", Required: false, NoteKey: "admin.mail.var.username"},
 		{Name: "time", Required: false, NoteKey: "admin.mail.var.time"},
 		{Name: "ip", Required: false, NoteKey: "admin.mail.var.ip"},
+		{Name: "location", Required: false, NoteKey: "admin.mail.var.location"},
 		{Name: "url", Required: false, NoteKey: "admin.mail.var.settings_url"},
 	},
 	TypeCredentialChanged: {

@@ -173,7 +173,12 @@
                 <td class="px-4 py-2.5 text-foreground">{actorLabel(row)}</td>
                 <td class="px-4 py-2.5"><code class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">{row.action}</code></td>
                 <td class="px-4 py-2.5 font-mono text-xs text-muted-foreground">{targetLabel(row)}</td>
-                <td class="max-w-sm px-4 py-2.5"><p class="line-clamp-2 break-all font-mono text-xs text-muted-foreground" title={row.detail}>{row.detail || $t('admin.audit.detail_empty')}</p></td>
+                <td class="max-w-sm px-4 py-2.5">
+                  <p class="line-clamp-2 break-all font-mono text-xs text-muted-foreground" title={row.detail}>{row.detail || $t('admin.audit.detail_empty')}</p>
+                  {#if row.location}
+                    <p data-testid="admin-audit-location-{i}" class="mt-1 break-words text-xs text-muted-foreground">{$t('admin.audit.location', { location: row.location })}</p>
+                  {/if}
+                </td>
               </tr>
             {/each}
           </tbody>

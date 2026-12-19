@@ -69,6 +69,16 @@ func (s *UserStore) SetRole(ctx context.Context, id uint64, role string) error {
 	return nil
 }
 
+// SetTestAccount marks or unmarks a single account as a test account. Only the flag column is
+// written, so a concurrent profile or role update cannot be overwritten by a stale snapshot.
+func (s *UserStore) SetTestAccount(ctx context.Context, id uint64, enabled bool) error {
+	if err := s.db.WithContext(ctx).Model(&User{}).Where("id = ?", id).
+		Update("is_test_account", enabled).Error; err != nil {
+		return fmt.Errorf("set user test account flag: %w", err)
+	}
+	return nil
+}
+
 // UserUsage is one user's usage counts (decks, cards, reviews), shown in the admin panel list.
 type UserUsage struct {
 	Decks   int64

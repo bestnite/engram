@@ -113,6 +113,7 @@ var mailTemplateSampleValues = map[string]string{
 	"expires":          "2026-01-01 04:00 UTC",
 	"time":             "2026-01-01 04:00 UTC",
 	"ip":               "203.0.113.7",
+	"location":         "sample-region · sample-city",
 	"count":            "NN",
 	"new_available":    "12",
 	"review_available": "8",

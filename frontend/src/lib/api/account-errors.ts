@@ -21,6 +21,7 @@ const accountErrorCodes = new Set([
   'password_too_long',
   'password_too_common',
   'rate_limited',
+  'test_account',
 ]);
 
 /**

@@ -436,3 +436,68 @@ func lockedOf(resp notificationPrefsResponse, typ mail.Type) bool {
 	}
 	return false
 }
+
+func lockedReasonOf(resp notificationPrefsResponse, typ mail.Type) string {
+	for _, group := range resp.Groups {
+		for _, item := range group.Types {
+			if item.Type == string(typ) {
+				return item.LockedReason
+			}
+		}
+	}
+	return ""
+}
+
+// TestMailPrefsTestAccountClassAOffAndImmutable asserts the test-account preference shape:
+// every class-A type is enabled=false, locked=true, locked_reason=test_account (normal accounts
+// stay enabled=true with locked_reason=security), optional types are unchanged, and a write
+// targeting class A is still refused without storing anything.
+func TestMailPrefsTestAccountClassAOffAndImmutable(t *testing.T) {
+	srv, db, ownerID, cookies, csrf := newNotesServer(t)
+	ctx := context.Background()
+	before := loadNotificationPrefs(t, getWithCookies(t, srv, "/api/v1/settings/notifications", cookies))
+	for _, def := range mail.Catalog() {
+		switch def.Class {
+		case mail.ClassSecurity:
+			if !enabledOf(before, def.Type) || !lockedOf(before, def.Type) || lockedReasonOf(before, def.Type) != "security" {
+				t.Errorf("normal account %q: enabled=%v locked=%v reason=%q, want true/true/security", def.Type, enabledOf(before, def.Type), lockedOf(before, def.Type), lockedReasonOf(before, def.Type))
+			}
+		default:
+			if lockedOf(before, def.Type) || lockedReasonOf(before, def.Type) != "" {
+				t.Errorf("normal account optional %q unexpectedly locked (reason %q)", def.Type, lockedReasonOf(before, def.Type))
+			}
+		}
+	}
+
+	if err := srv.users.SetTestAccount(ctx, ownerID, true); err != nil {
+		t.Fatalf("SetTestAccount() error = %v", err)
+	}
+	got := loadNotificationPrefs(t, getWithCookies(t, srv, "/api/v1/settings/notifications", cookies))
+	for _, def := range mail.Catalog() {
+		if def.Class == mail.ClassSecurity {
+			if enabledOf(got, def.Type) || !lockedOf(got, def.Type) || lockedReasonOf(got, def.Type) != "test_account" {
+				t.Errorf("test account %q: enabled=%v locked=%v reason=%q, want false/true/test_account", def.Type, enabledOf(got, def.Type), lockedOf(got, def.Type), lockedReasonOf(got, def.Type))
+			}
+			continue
+		}
+		if enabledOf(got, def.Type) != enabledOf(before, def.Type) || lockedOf(got, def.Type) != lockedOf(before, def.Type) || lockedReasonOf(got, def.Type) != lockedReasonOf(before, def.Type) {
+			t.Errorf("test account optional %q changed: got %v/%v/%q want %v/%v/%q", def.Type,
+				enabledOf(got, def.Type), lockedOf(got, def.Type), lockedReasonOf(got, def.Type),
+				enabledOf(before, def.Type), lockedOf(before, def.Type), lockedReasonOf(before, def.Type))
+		}
+	}
+
+	rec := notificationPatch(t, srv, "/api/v1/settings/notifications", map[string]any{
+		"choices": map[string]bool{string(mail.TypePasswordReset): true, string(mail.TypeReviewReminder): true},
+	}, cookies, csrf)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "class_locked") {
+		t.Fatalf("test account class-A write = %d (%s), want 400 class_locked", rec.Code, snippet(rec.Body.String()))
+	}
+	choices, err := store.NewEmailPrefStore(db).Choices(ctx, ownerID)
+	if err != nil {
+		t.Fatalf("Choices() error = %v", err)
+	}
+	if len(choices) != 0 {
+		t.Errorf("rejected test-account class-A write stored choices: %v", choices)
+	}
+}

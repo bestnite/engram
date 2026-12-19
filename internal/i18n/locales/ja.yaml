@@ -153,6 +153,8 @@
   translation: "**日時:** {{.time}}"
 - id: mail.notice.new_device.ip
   translation: "**IP アドレス:** {{.ip}}"
+- id: mail.notice.new_device.location
+  translation: "**場所:** {{.location}}"
 - id: mail.notice.new_device.note
   translation: "心当たりがある場合は対応不要です。心当たりがない場合は、すぐにパスワードを変更し、有効なセッションを確認してください。"
 - id: mail.notice.credential.subject

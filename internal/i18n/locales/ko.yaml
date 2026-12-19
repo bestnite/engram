@@ -153,6 +153,8 @@
   translation: "**시간:** {{.time}}"
 - id: mail.notice.new_device.ip
   translation: "**IP 주소:** {{.ip}}"
+- id: mail.notice.new_device.location
+  translation: "**위치:** {{.location}}"
 - id: mail.notice.new_device.note
   translation: "본인이 로그인했다면 별도 조치는 필요 없습니다. 아니라면 즉시 비밀번호를 변경하고 활성 세션을 확인하세요."
 - id: mail.notice.credential.subject

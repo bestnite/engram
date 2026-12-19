@@ -165,6 +165,8 @@
   translation: "**時間**：{{.time}}"
 - id: mail.notice.new_device.ip
   translation: "**IP 位址**：{{.ip}}"
+- id: mail.notice.new_device.location
+  translation: "**位置**：{{.location}}"
 - id: mail.notice.new_device.note
   translation: "如果是你本人操作，無需處理；如果不是，請立即修改密碼，並檢查帳號的登入狀態。"
 - id: mail.notice.credential.subject

@@ -28,9 +28,10 @@ import (
 // notificationType is one mail type's state on the preferences page: a stable English identifier plus catalog-derived results, with no copy.
 // The frontend looks up its own language-pack key by type, so localized text is never returned here.
 type notificationType struct {
-	Type    string `json:"type"`
-	Enabled bool   `json:"enabled"`
-	Locked  bool   `json:"locked"`
+	Type         string `json:"type"`
+	Enabled      bool   `json:"enabled"`
+	Locked       bool   `json:"locked"`
+	LockedReason string `json:"locked_reason,omitempty"`
 }
 
 // notificationGroup is a set of types grouped by major class, in catalog order (A → B → C → D).
@@ -96,6 +97,7 @@ func (s *Server) notificationPrefsPayload(c *gin.Context, userID uint64) (notifi
 		return notificationPrefsResponse{}, err
 	}
 	admin := fresh.Role == store.RoleAdmin
+	testAccount := fresh.IsTestAccount()
 	groups := make([]notificationGroup, 0, len(mail.ClassOrder()))
 	for _, class := range mail.ClassOrder() {
 		if mail.AdminOnly(class) && !admin {
@@ -106,10 +108,19 @@ func (s *Server) notificationPrefsPayload(c *gin.Context, userID uint64) (notifi
 			if def.Class != class {
 				continue
 			}
+			locked := !mail.CanDisable(def.Class)
+			reason := ""
+			if locked {
+				reason = "security"
+				if testAccount {
+					reason = "test_account"
+				}
+			}
 			group.Types = append(group.Types, notificationType{
-				Type:    string(def.Type),
-				Enabled: mail.ResolveEnabled(choices, def.Type),
-				Locked:  !mail.CanDisable(def.Class),
+				Type:         string(def.Type),
+				Enabled:      mail.ResolveEnabledForAccount(choices, def.Type, testAccount),
+				Locked:       locked,
+				LockedReason: reason,
 			})
 		}
 		groups = append(groups, group)

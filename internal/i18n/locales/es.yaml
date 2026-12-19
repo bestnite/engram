@@ -153,6 +153,8 @@
   translation: "**Hora:** {{.time}}"
 - id: mail.notice.new_device.ip
   translation: "**Dirección IP:** {{.ip}}"
+- id: mail.notice.new_device.location
+  translation: "**Ubicación:** {{.location}}"
 - id: mail.notice.new_device.note
   translation: "Si has sido tú, no hace falta hacer nada. Si no, cambia tu contraseña de inmediato y revisa tus sesiones activas."
 - id: mail.notice.credential.subject

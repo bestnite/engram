@@ -4,6 +4,7 @@
   import PageHeader from '../components/ui/PageHeader.svelte';
   import PasswordSection from '../components/settings/PasswordSection.svelte';
   import IdentitySection from '../components/settings/IdentitySection.svelte';
+  import SessionsSection from '../components/settings/SessionsSection.svelte';
   import SettingsNav from './SettingsNav.svelte';
   import TOTPView from './TOTPView.svelte';
 
@@ -18,5 +19,6 @@
   <PageHeader title={$t('settings.security.heading')} testId="security-title" description={$t('settings.security.intro')} />
   <PasswordSection />
   <TOTPView />
+  <SessionsSection />
   <IdentitySection />
 </Page>

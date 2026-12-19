@@ -162,6 +162,8 @@ It renders with sample variables; real recipients see their own data."
   translation: "**Time:** {{.time}}"
 - id: mail.notice.new_device.ip
   translation: "**IP address:** {{.ip}}"
+- id: mail.notice.new_device.location
+  translation: "**Location:** {{.location}}"
 - id: mail.notice.new_device.note
   translation: "If this was you, no action is needed. If not, change your password right away and review your active sessions."
 - id: mail.notice.credential.subject

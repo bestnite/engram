@@ -36,6 +36,13 @@
 
   const hours = Array.from({ length: 24 }, (_, h) => h);
 
+  /** A test account has class-A switches rendered off and locked for a different reason than the normal class-A lock. */
+  function lockedHint(item: { locked_reason?: string }): string {
+    return item.locked_reason === 'test_account'
+      ? $t('settings.notifications.locked_test_account')
+      : $t('settings.notifications.locked');
+  }
+
   /** Flatten the response's per-type switches into a {type: enabled} checkbox map. */
   function choiceMap(resp: NotificationPrefsResponse): Record<string, boolean> {
     const out: Record<string, boolean> = {};
@@ -160,7 +167,7 @@
             {#each group.types as item (item.type)}
               <li class="flex items-start gap-3">
                 {#if item.locked}
-                  <Checkbox testId="notifications-locked-{item.type}" checked disabled class="mt-0.5" label={$t('settings.notifications.type.' + item.type)} />
+                  <Checkbox testId="notifications-locked-{item.type}" checked={item.enabled} disabled class="mt-0.5" label={$t('settings.notifications.type.' + item.type)} />
                 {:else}
                   <Checkbox
                     testId="notifications-type-{item.type}"
@@ -173,7 +180,7 @@
                 <div>
                   <span class="text-sm text-foreground">{$t('settings.notifications.type.' + item.type)}</span>
                   {#if item.locked}
-                    <p class="text-xs text-muted-foreground">{$t('settings.notifications.locked')}</p>
+                    <p class="text-xs text-muted-foreground">{$t(lockedHint(item))}</p>
                   {/if}
                 </div>
               </li>

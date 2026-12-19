@@ -227,6 +227,10 @@ func (s *Server) confirmEmailChangeSubmit(c *gin.Context) {
 		apiAuthError(c, http.StatusBadRequest, "token_invalid", "The confirmation link is invalid.")
 		return
 	}
+	if old.IsTestAccount() {
+		apiAuthError(c, http.StatusBadRequest, "test_account", "Test accounts cannot change their email address.")
+		return
+	}
 	now := time.Now().UTC()
 	if err := s.users.SetEmail(ctx, tok.UserID, newEmail, now); err != nil {
 		s.logger.Error("security mail: update email from confirmation failed", "user_id", tok.UserID, "error", err)
@@ -268,6 +272,7 @@ func (s *Server) emailSettingsGet(c *gin.Context) {
 		"email":          fresh.Email,
 		"email_verified": fresh.EmailVerifiedAt != nil,
 		"mail_ready":     s.securityMailReady(),
+		"test_account":   fresh.IsTestAccount(),
 	})
 }
 
@@ -288,6 +293,10 @@ type apiEmailChangeRequest struct {
 func (s *Server) emailChangeSubmit(c *gin.Context) {
 	user, ok := s.profileSessionOnly(c)
 	if !ok {
+		return
+	}
+	if user.IsTestAccount() {
+		apiAuthError(c, http.StatusBadRequest, "test_account", "Test accounts cannot change their email address.")
 		return
 	}
 	var req apiEmailChangeRequest
@@ -360,6 +369,10 @@ func (s *Server) emailChangeSubmit(c *gin.Context) {
 func (s *Server) resendVerificationSubmit(c *gin.Context) {
 	user, ok := s.profileSessionOnly(c)
 	if !ok {
+		return
+	}
+	if user.IsTestAccount() {
+		apiAuthError(c, http.StatusBadRequest, "test_account", "Test accounts do not receive verification mail.")
 		return
 	}
 	if !s.sendEmailVerification(c, user) {

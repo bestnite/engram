@@ -97,6 +97,8 @@ type Deps struct {
 	TrustedProxies []string
 	// Version is the program version (a tag injected at build time; a dev build is dev + the short commit hash), injected into the SPA entry's
 	// <head> for the frontend footer to show. When empty it is not injected and the footer shows no version.
+	// GeoIP resolves client IPs to a display location; nil disables location display everywhere.
+	GeoIP   GeoLocator
 	Version string
 }
 
@@ -170,6 +172,8 @@ type Server struct {
 	// oidc is the protocol client (discovery document cache + state table); baseURL is used to build redirect_uri.
 	oidc    *auth.OIDCClient
 	baseURL string
+	// geo resolves client IPs to a display location; nil means geolocation is not configured.
+	geo GeoLocator
 }
 
 // secureCookies reports whether the site is served over https, based on the scheme of BASE_URL.
@@ -292,6 +296,7 @@ func New(addr string, deps Deps) (*Server, error) {
 	// OIDC wiring: the protocol client is always present; the linking service needs the account and user stores to be complete.
 	s.oidc = auth.NewOIDCClient(nil)
 	s.baseURL = strings.TrimRight(strings.TrimSpace(deps.BaseURL), "/")
+	s.geo = deps.GeoIP
 	s.identities = deps.Identities
 	if s.identities == nil {
 		s.identities = store.NewIdentityStore(deps.DB)
@@ -380,6 +385,8 @@ func New(addr string, deps Deps) (*Server, error) {
 	s.registerTOTPAPIRoutes(router)
 	// Email notification preferences: the page is /settings/email (app shell), reads and writes go through /api/v1/settings/notifications.
 	s.registerMailPrefsAPIRoutes(router)
+	// Active sessions: the security page lists and revokes the caller's own browser sessions.
+	s.registerSessionAPIRoutes(router)
 	s.registerPackageWebRoutes(router)
 	s.registerNoteRoutes(router)
 	s.registerSharingRoutes(router)

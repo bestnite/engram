@@ -44,9 +44,18 @@ type User struct {
 	// MediaQuotaBytes is the administrator's media quota for this user alone, in bytes. NULL follows the instance-wide
 	// quota, 0 is unlimited and a positive value is the limit. It is a nullable pointer because 0 is a legal value that
 	// must stay distinct from 'not set'. It is not part of the user's JSON: only the admin user list reports it.
-	MediaQuotaBytes *int64     `gorm:"column:media_quota_bytes" json:"-"`
-	CreatedAt       time.Time  `gorm:"not null" json:"created_at"`
-	LastSeenAt      *time.Time `json:"last_seen_at,omitempty"`
+	MediaQuotaBytes *int64 `gorm:"column:media_quota_bytes" json:"-"`
+	// TestAccount marks a test account: class-A security mail is never sent, email preferences show
+	// those types off and locked, and the active-session list masks the IP. NULL means a normal account.
+	TestAccount *bool      `gorm:"column:is_test_account" json:"-"`
+	CreatedAt   time.Time  `gorm:"not null" json:"created_at"`
+	LastSeenAt  *time.Time `json:"last_seen_at,omitempty"`
+}
+
+// IsTestAccount reports whether the account is marked as a test account. A nil flag or nil receiver
+// reads as false, so callers never need to guard against an unset pointer.
+func (u *User) IsTestAccount() bool {
+	return u != nil && u.TestAccount != nil && *u.TestAccount
 }
 
 // TableName pins the table name so pluralization rules cannot drift across GORM versions.
@@ -451,6 +460,11 @@ type Session struct {
 	ExpiresAt  time.Time  `gorm:"not null;index" json:"expires_at"`
 	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
 	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	// IP and UserAgent are captured when the session is created and are used only to show the
+	// active-session list. Both are nullable so additive AutoMigrate can add them to existing rows;
+	// they stay on the session row and are removed with it by the retention worker.
+	IP        *string `gorm:"column:ip" json:"-"`
+	UserAgent *string `gorm:"column:user_agent" json:"-"`
 }
 
 func (Session) TableName() string { return "sessions" }

@@ -95,6 +95,7 @@ func (s *Server) registerAdminAPIRoutes(router *gin.Engine) {
 	g.POST("/users", s.sessions.CSRFMiddleware(), s.adminUserCreate)
 	g.POST("/users/:id/status", s.sessions.CSRFMiddleware(), s.adminUserStatus)
 	g.POST("/users/:id/role", s.sessions.CSRFMiddleware(), s.adminUserRole)
+	g.POST("/users/:id/test-account", s.sessions.CSRFMiddleware(), s.adminUserTestAccount)
 	g.POST("/users/:id/password", s.sessions.CSRFMiddleware(), s.adminUserResetPassword)
 	g.POST("/users/:id/logout", s.sessions.CSRFMiddleware(), s.adminUserForceLogout)
 	g.POST("/users/:id/delete", s.sessions.CSRFMiddleware(), s.adminUserDelete)

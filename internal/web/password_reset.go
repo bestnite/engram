@@ -47,6 +47,11 @@ func (s *Server) registerSecurityMailRoutes(router *gin.Engine) {
 // issuePasswordReset issues a password reset token and delivers the mail; any failure only logs in English (never echoed back).
 // The log never contains the plaintext token.
 func (s *Server) issuePasswordReset(c *gin.Context, u *store.User) {
+	// A test account never receives security mail: skip token issuance too, so no unreachable reset
+	// link is left in the token table. The caller has already returned the generic response.
+	if u == nil || u.IsTestAccount() {
+		return
+	}
 	ctx := c.Request.Context()
 	now := time.Now().UTC()
 	token, err := s.tokens.Issue(ctx, u.ID, store.ActionTokenPasswordReset, "", auth.PasswordResetTTL)
@@ -57,6 +62,7 @@ func (s *Server) issuePasswordReset(c *gin.Context, u *store.User) {
 	// The plaintext link appears only in the mail and never reaches the database or the logs.
 	s.sendMail(ctx, s.userLocalizer(u), mail.Mail{
 		Type: mail.TypePasswordReset, To: u.Email, UserID: u.ID,
+		TestAccount: u.IsTestAccount(),
 		Vars: mail.Vars{
 			"username": u.Username,
 			"url":      s.absoluteURL(c, "/reset-password?token="+url.QueryEscape(token)),

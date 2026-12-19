@@ -18,6 +18,7 @@
   let email = $state('');
   let verified = $state(false);
   let mailReady = $state(true);
+  let testAccount = $state(false);
   let loaded = $state(false);
   let loadErrorKey = $state<string | null>(null);
 
@@ -32,6 +33,7 @@
       email = res.email;
       verified = res.email_verified;
       mailReady = res.mail_ready;
+      testAccount = res.test_account;
     } catch (err) {
       loadErrorKey = getAccountErrorMessageKey(err);
     } finally {
@@ -80,7 +82,9 @@
         <span data-testid="email-current" class="break-all text-sm font-medium text-foreground">{email}</span>
         <Badge variant={verified ? 'success' : 'warning'}><span data-testid="email-status">{verified ? $t('account.email.verified') : $t('account.email.unverified')}</span></Badge>
       </div>
-      {#if !verified && mailReady}
+      {#if testAccount}
+        <p data-testid="email-test-account" class="mt-4 text-[13px] text-muted-foreground">{$t('account.email.test_account_notice')}</p>
+      {:else if !verified && mailReady}
         <Button variant="outline" size="lg" class="mt-4" onclick={handleResend} loading={resending}>
           {$t('account.email.resend')}
         </Button>
@@ -88,9 +92,12 @@
     </SettingsSection>
 
     <SettingsSection title={$t('account.email.change_heading')} description={$t('account.email.change_hint')}>
-      {#if !mailReady}
+      {#if testAccount}
+        <p data-testid="email-change-test-account" class="text-[13px] text-muted-foreground">{$t('account.email.test_account_notice')}</p>
+      {:else if !mailReady}
         <p data-testid="email-not-configured" class="mb-4 text-[13px] text-warning">{$t('account.error.mail_not_configured')}</p>
       {/if}
+      {#if !testAccount}
       <form onsubmit={handleSubmit} class="flex max-w-xl flex-wrap items-end gap-2">
         <div class="min-w-56 flex-1">
           <label for="email-new" class="block text-sm font-medium text-foreground">{$t('account.email.change_label')}</label>
@@ -122,6 +129,7 @@
           {$t('account.email.change_submit')}
         </Button>
       </form>
+      {/if}
     </SettingsSection>
   {/if}
 

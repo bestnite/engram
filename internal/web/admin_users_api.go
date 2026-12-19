@@ -35,6 +35,8 @@ type adminUser struct {
 	MediaQuotaBytes *int64 `json:"media_quota_bytes"`
 	// MediaUsedBytes is the media charged to this user, by the rule of store.UserMediaUsage.
 	MediaUsedBytes int64 `json:"media_used_bytes"`
+	// TestAccount is the administrator's test-account flag; it is not part of the public user shape.
+	TestAccount bool `json:"test_account"`
 }
 
 // adminUsersResponse is the user list response; query echoes the search term so paging links keep the filter.
@@ -67,6 +69,16 @@ type adminUserRoleRequest struct {
 	Role    string `json:"role"`
 	Confirm bool   `json:"confirm"`
 }
+
+// adminUserTestAccountRequest toggles the test-account flag; enabled is a pointer so a missing
+// field is refused instead of silently meaning false.
+type adminUserTestAccountRequest struct {
+	Enabled *bool `json:"enabled"`
+}
+
+// errTestAccountAdmin refuses the two directions of the mutually exclusive test-account and
+// administrator roles: an administrator cannot become a test account and vice versa.
+var errTestAccountAdmin = errors.New("test account cannot hold the administrator role")
 
 // adminUserMediaQuotaRequest sets one user's media quota. mode is default (follow the instance-wide quota), unlimited,
 // or limit, which needs a positive bytes value.
@@ -119,6 +131,7 @@ func (s *Server) adminUsers(c *gin.Context) {
 			IsSelf:          u.ID == currentID,
 			MediaQuotaBytes: u.MediaQuotaBytes,
 			MediaUsedBytes:  mediaUsage.Bytes,
+			TestAccount:     u.IsTestAccount(),
 		})
 	}
 	pages := int((total + int64(size) - 1) / int64(size))
@@ -262,6 +275,13 @@ func (s *Server) adminUserRole(c *gin.Context) {
 	ctx := c.Request.Context()
 	err := store.WithAdminGate(ctx, s.db, func(tx *gorm.DB, admins int64) error {
 		if req.Role == store.RoleAdmin {
+			var fresh store.User
+			if err := tx.First(&fresh, "id = ?", target.ID).Error; err != nil {
+				return err
+			}
+			if fresh.IsTestAccount() {
+				return errTestAccountAdmin
+			}
 			return tx.Model(&store.User{}).Where("id = ?", target.ID).Update("role", req.Role).Error
 		}
 		return guardedUserUpdate(tx, target.ID, admins, "role", req.Role)
@@ -273,6 +293,47 @@ func (s *Server) adminUserRole(c *gin.Context) {
 		UserID: store.Ptr(actor.ID), Action: store.ActionUserRoleChange,
 		TargetType: "user", TargetID: store.Ptr(target.ID),
 		Detail: map[string]any{"from": target.Role, "to": req.Role},
+	})
+	c.Status(http.StatusNoContent)
+}
+
+// adminUserTestAccount marks or unmarks a test account. Marking an administrator is refused:
+// test accounts never receive class-A security mail, and an administrator's security notices
+// must not be silenced by the same flag.
+func (s *Server) adminUserTestAccount(c *gin.Context) {
+	actor, ok := auth.CurrentUser(c)
+	if !ok {
+		adminError(c, http.StatusForbidden, "forbidden")
+		return
+	}
+	var req adminUserTestAccountRequest
+	if err := c.ShouldBindJSON(&req); err != nil || req.Enabled == nil {
+		adminError(c, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	target, ok := s.adminTargetUser(c)
+	if !ok {
+		return
+	}
+	enabled := *req.Enabled
+	ctx := c.Request.Context()
+	err := store.WithAdminGate(ctx, s.db, func(tx *gorm.DB, admins int64) error {
+		var fresh store.User
+		if err := tx.First(&fresh, "id = ?", target.ID).Error; err != nil {
+			return err
+		}
+		if enabled && fresh.Role == store.RoleAdmin {
+			return errTestAccountAdmin
+		}
+		return tx.Model(&store.User{}).Where("id = ?", target.ID).Update("is_test_account", enabled).Error
+	})
+	if s.writeAdminGateError(c, err, "set test account", target.ID) {
+		return
+	}
+	s.auditor.Record(ctx, store.AuditEntry{
+		UserID: store.Ptr(actor.ID), Action: store.ActionUserTestAccount,
+		TargetType: "user", TargetID: store.Ptr(target.ID),
+		Detail: map[string]any{"enabled": enabled},
 	})
 	c.Status(http.StatusNoContent)
 }
@@ -478,6 +539,8 @@ func (s *Server) writeAdminGateError(c *gin.Context, err error, action string, u
 		return false
 	case errors.Is(err, store.ErrLastAdmin):
 		adminError(c, http.StatusBadRequest, "last_admin")
+	case errors.Is(err, errTestAccountAdmin):
+		adminError(c, http.StatusBadRequest, "test_account_admin")
 	default:
 		s.logger.Error("spa admin: "+action+" failed", "user_id", userID, "error", err)
 		adminError(c, http.StatusInternalServerError, "save_failed")

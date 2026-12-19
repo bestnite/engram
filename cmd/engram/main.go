@@ -21,6 +21,7 @@ import (
 	"git.nite07.com/nite/engram/internal/auth"
 	"git.nite07.com/nite/engram/internal/config"
 	"git.nite07.com/nite/engram/internal/digest"
+	"git.nite07.com/nite/engram/internal/geoip"
 	"git.nite07.com/nite/engram/internal/i18n"
 	"git.nite07.com/nite/engram/internal/jobs"
 	"git.nite07.com/nite/engram/internal/mail"
@@ -316,6 +317,18 @@ func newWebServer(ctx context.Context, cfg *config.Config, db *gorm.DB, logger *
 	if err != nil {
 		return nil, err
 	}
+	// Geolocation is an optional presentation feature: without a database path it is disabled, and
+	// a configured database that cannot be opened is logged and disabled instead of blocking startup.
+	var geoLocator web.GeoLocator
+	if geoPath := strings.TrimSpace(cfg.Get(config.KeyGeoIPDBPath).Value); geoPath != "" {
+		resolver, geoErr := geoip.Open(geoPath, logger)
+		if geoErr != nil {
+			logger.Error("geoip database unavailable; geolocation disabled", "path", geoPath, "error", geoErr)
+		} else {
+			geoLocator = resolver
+			logger.Info("geoip database loaded", "path", geoPath)
+		}
+	}
 	apiSrv, err := api.New(api.Deps{
 		DB:      db,
 		Logger:  logger,
@@ -393,6 +406,7 @@ func newWebServer(ctx context.Context, cfg *config.Config, db *gorm.DB, logger *
 		BootstrapAdminEmail: cfg.Get(config.KeyBootstrapAdminEmail).Value,
 		// TRUSTED_PROXIES decides which proxies may rewrite ClientIP.
 		TrustedProxies: trustedProxies,
+		GeoIP:          geoLocator,
 		// The program version is injected into the SPA entry <head> and displayed by the frontend footer.
 		Version: displayVersion(),
 		API:     apiSrv,

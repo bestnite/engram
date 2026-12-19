@@ -187,3 +187,15 @@ func ResolveEnabled(choices map[string]bool, t Type) bool {
 	}
 	return DefaultEnabled(def.Class)
 }
+
+// ResolveEnabledForAccount applies the catalog rules plus the test-account rule: a test account
+// never receives class-A security/transactional mail, no matter what its stored choices say.
+// Optional classes keep their normal defaults and explicit choices.
+func ResolveEnabledForAccount(choices map[string]bool, t Type, testAccount bool) bool {
+	if testAccount {
+		if def, ok := Lookup(t); ok && def.Class == ClassSecurity {
+			return false
+		}
+	}
+	return ResolveEnabled(choices, t)
+}

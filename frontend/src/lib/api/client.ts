@@ -70,6 +70,7 @@ import {
   type TOTPRecoveryResponse,
   type NotificationPrefsResponse,
   type UpdateNotificationPrefsRequest,
+  type SessionsResponse,
   type PresetsResponse,
   type PresetOptimizeResponse,
   type PresetWriteRequest,
@@ -1405,6 +1406,30 @@ export class ApiClient {
     });
   }
 
+  /** List the current user's active browser sessions (GET /api/v1/settings/sessions, session only). */
+  async getSessions(): Promise<SessionsResponse> {
+    return this.request<SessionsResponse>('/api/v1/settings/sessions');
+  }
+
+  /** Sign out one other active session (DELETE /api/v1/settings/sessions/:id); writes require session CSRF. */
+  async revokeSession(id: string): Promise<void> {
+    if (!this.csrfToken) {
+      await this.getSession();
+    }
+    await this.request<void>(`/api/v1/settings/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  /** Sign out every active session except the current one (POST /api/v1/settings/sessions/revoke-others). */
+  async revokeOtherSessions(): Promise<void> {
+    if (!this.csrfToken) {
+      await this.getSession();
+    }
+    await this.request<void>('/api/v1/settings/sessions/revoke-others', {
+      method: 'POST',
+      body: '{}',
+    });
+  }
+
   async getSession(): Promise<SessionResponse> {
     const res = await this.request<SessionResponse>('/api/v1/auth/session');
     if (res?.csrf_token) {
@@ -1675,6 +1700,15 @@ export class ApiClient {
     await this.request<void>(`/api/v1/admin/users/${encodeURIComponent(String(id))}/role`, {
       method: 'POST',
       body: JSON.stringify({ role, confirm: true }),
+    });
+  }
+
+  /** Mark or unmark a test account (POST /api/v1/admin/users/:id/test-account). */
+  async setAdminUserTestAccount(id: string, enabled: boolean): Promise<void> {
+    if (!this.csrfToken) await this.getSession();
+    await this.request<void>(`/api/v1/admin/users/${encodeURIComponent(String(id))}/test-account`, {
+      method: 'POST',
+      body: JSON.stringify({ enabled }),
     });
   }
 

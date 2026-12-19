@@ -13,9 +13,9 @@ import { routes } from '../lib/router/routes';
 
 const users: AdminUsersResponse = {
   users: [
-    { id: '1', username: 'owner', email: 'owner@example.com', display_name: 'Owner', role: 'admin', status: 'active', decks: 2, cards: 5, reviews: 9, is_self: true, media_quota_bytes: null, media_used_bytes: 1536 },
-    { id: '2', username: 'alice', email: 'alice@example.com', display_name: 'Alice', role: 'user', status: 'disabled', decks: 1, cards: 1, reviews: 0, is_self: false, media_quota_bytes: 0, media_used_bytes: 0 },
-    { id: '4', username: 'bob', email: 'bob@example.com', display_name: 'Bob', role: 'user', status: 'active', decks: 0, cards: 0, reviews: 0, is_self: false, media_quota_bytes: 10485760, media_used_bytes: 2097152 },
+    { id: '1', username: 'owner', email: 'owner@example.com', display_name: 'Owner', role: 'admin', status: 'active', decks: 2, cards: 5, reviews: 9, is_self: true, media_quota_bytes: null, media_used_bytes: 1536, test_account: false },
+    { id: '2', username: 'alice', email: 'alice@example.com', display_name: 'Alice', role: 'user', status: 'disabled', decks: 1, cards: 1, reviews: 0, is_self: false, media_quota_bytes: 0, media_used_bytes: 0, test_account: false },
+    { id: '4', username: 'bob', email: 'bob@example.com', display_name: 'Bob', role: 'user', status: 'active', decks: 0, cards: 0, reviews: 0, is_self: false, media_quota_bytes: 10485760, media_used_bytes: 2097152, test_account: false },
   ],
   page: 1,
   pages: 2,

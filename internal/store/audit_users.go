@@ -14,4 +14,7 @@ const (
 	// ActionUserMediaQuota records an administrator changing one user's media quota; the detail holds the old and the
 	// new value in bytes, null meaning 'follows the instance-wide quota'.
 	ActionUserMediaQuota = "user.media_quota_change"
+	// ActionUserTestAccount records an administrator marking or unmarking a test account, which
+	// suppresses class-A security mail and masks the account's active-session IPs.
+	ActionUserTestAccount = "user.test_account"
 )

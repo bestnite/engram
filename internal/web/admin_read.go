@@ -1,7 +1,9 @@
 package web
 
 import (
+	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -106,6 +108,8 @@ type adminAuditRow struct {
 	Target *adminAuditTarget `json:"target"`
 	// Detail is the raw JSON string; an empty string means no detail.
 	Detail string `json:"detail"`
+	// Location is the display location resolved from detail's ip field for IP-bearing audit rows.
+	Location string `json:"location,omitempty"`
 }
 
 // adminAuditResponse is the audit search response; notice is a stable English code (empty string means no notice).
@@ -139,6 +143,10 @@ func (s *Server) adminAudit(c *gin.Context) {
 	}
 
 	actors := s.usersForAudit(ctx, list)
+	adminLocale := ""
+	if actor != nil {
+		adminLocale = actor.Locale
+	}
 	rows := make([]adminAuditRow, 0, len(list))
 	for i := range list {
 		row := list[i]
@@ -159,6 +167,9 @@ func (s *Server) adminAudit(c *gin.Context) {
 		}
 		if row.DetailJSON != nil {
 			out.Detail = *row.DetailJSON
+			if ip := auditDetailIP(out.Detail); ip != "" {
+				out.Location = s.locationText(ip, adminLocale)
+			}
 		}
 		rows = append(rows, out)
 	}
@@ -173,4 +184,19 @@ func (s *Server) adminAudit(c *gin.Context) {
 		Page: page, Pages: pages, Total: total,
 		Notice: notice,
 	})
+}
+
+// auditDetailIP extracts the ip field from a stored audit detail object. Audit details are
+// JSON objects encoded at write time; a malformed or IP-less detail simply yields an empty string.
+func auditDetailIP(raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return ""
+	}
+	var detail struct {
+		IP string `json:"ip"`
+	}
+	if err := json.Unmarshal([]byte(raw), &detail); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(detail.IP)
 }

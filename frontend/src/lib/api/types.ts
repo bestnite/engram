@@ -1464,6 +1464,8 @@ export interface NotificationPrefType {
   type: string;
   enabled: boolean;
   locked: boolean;
+  /** Why the switch is locked: security (normal class-A rule) or test_account (test account never receives class A). */
+  locked_reason?: 'security' | 'test_account' | string;
 }
 
 export interface NotificationPrefGroup {
@@ -1616,6 +1618,8 @@ export interface AdminAuditRow {
   action: string;
   target: AdminAuditTarget | null;
   detail: string;
+  /** Display location resolved from the row's ip detail; omitted when there is no IP or no GeoIP database. */
+  location?: string;
 }
 
 /** GET /api/v1/admin/audit response; notice is a stable English code (empty string means no notice). */
@@ -1657,6 +1661,8 @@ export interface AdminUser {
   media_quota_bytes: number | null;
   /** The media bytes charged to this user. */
   media_used_bytes: number;
+  /** Administrator-marked test account: class-A security mail is suppressed and session IPs are masked. */
+  test_account: boolean;
 }
 
 /** GET /api/v1/admin/users response. */
@@ -1966,6 +1972,8 @@ export interface EmailSettingsResponse {
   email: string;
   email_verified: boolean;
   mail_ready: boolean;
+  /** Test accounts cannot change email or receive verification mail. */
+  test_account: boolean;
 }
 
 /** POST /api/v1/settings/email (session): request an email change; the stored address stays unchanged until confirmation. */
@@ -1982,6 +1990,27 @@ export interface EmailChangeResponse {
 /** POST /api/v1/settings/verify-email (session): resend the verification message. */
 export interface ResendVerificationResponse {
   sent: boolean;
+}
+
+// ---- Active sessions (Go: internal/web/sessions_api.go) ----
+
+/** One active browser session; id is an opaque handle, never the session credential. */
+export interface SessionInfo {
+  id: string;
+  current: boolean;
+  device?: string;
+  ip?: string;
+  location?: string;
+  created_at: string;
+  last_seen_at?: string;
+  expires_at: string;
+  revocable: boolean;
+}
+
+/** GET /api/v1/settings/sessions response; test accounts are read-only and receive masked IPs. */
+export interface SessionsResponse {
+  sessions: SessionInfo[];
+  test_account: boolean;
 }
 
 // ---- Linked sign-in identities (Go: internal/web/identity_api.go) ----

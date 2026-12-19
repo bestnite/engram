@@ -109,13 +109,17 @@ var defaultSpecs = map[Type]defaultSpec{
 	TypeNewDeviceLogin: {
 		subjectID: "mail.notice.new_device.subject",
 		body: func(tf TfFunc, ph Vars, has func(string) bool) string {
+			rows := []string{
+				tf("mail.notice.new_device.time", anyMap(ph)),
+				tf("mail.notice.new_device.ip", anyMap(ph)),
+			}
+			if has("location") {
+				rows = append(rows, tf("mail.notice.new_device.location", anyMap(ph)))
+			}
 			return htmlJoin(
 				htmlHeading(tf, "mail.notice.new_device.title"),
 				htmlPara(tf, "mail.notice.new_device.body", anyMap(ph)),
-				htmlList(
-					tf("mail.notice.new_device.time", anyMap(ph)),
-					tf("mail.notice.new_device.ip", anyMap(ph)),
-				),
+				htmlList(rows...),
 				htmlNote(tf, "mail.notice.new_device.note", anyMap(ph)),
 			)
 		},

@@ -10,7 +10,7 @@ const data: AdminUsersResponse = {
   users: [
     {
       id: 'u2', username: 'alice', email: 'alice@example.com', display_name: 'Alice', role: 'user', status: 'active',
-      decks: 0, cards: 0, reviews: 0, is_self: false, media_quota_bytes: 10485760, media_used_bytes: 1048576,
+      decks: 0, cards: 0, reviews: 0, is_self: false, media_quota_bytes: 10485760, media_used_bytes: 1048576, test_account: false,
     },
   ],
   page: 1,

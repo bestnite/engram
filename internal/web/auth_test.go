@@ -41,6 +41,13 @@ func newAuthServer(t *testing.T) (*Server, *gorm.DB) {
 // used to verify X-Forwarded-For is only honored when it comes from a trusted proxy.
 func newAuthServerWithProxies(t *testing.T, trustedProxies []string) (*Server, *gorm.DB) {
 	t.Helper()
+	return newAuthServerWithOptions(t, trustedProxies, nil)
+}
+
+// newAuthServerWithOptions is the same as newAuthServerWithProxies plus an optional GeoIP locator,
+// letting session and audit tests assert location display through the same server assembly.
+func newAuthServerWithOptions(t *testing.T, trustedProxies []string, geo GeoLocator) (*Server, *gorm.DB) {
+	t.Helper()
 	db, err := store.Open("sqlite", filepath.Join(t.TempDir(), "auth.db"))
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
@@ -94,6 +101,7 @@ func newAuthServerWithProxies(t *testing.T, trustedProxies []string) (*Server, *
 		TOTP:          totpSvc,
 
 		TrustedProxies: trustedProxies,
+		GeoIP:          geo,
 	})
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
