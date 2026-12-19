@@ -397,9 +397,11 @@
                         <DropdownMenu.Item class={menuClasses.item} data-testid="admin-users-status-{u.id}" onSelect={() => toggleStatus(u)}>
                           {#if u.status === 'disabled'}<CheckCircle aria-hidden="true" />{$t('admin.users.enable')}{:else}<Ban aria-hidden="true" />{$t('admin.users.disable')}{/if}
                         </DropdownMenu.Item>
-                        <DropdownMenu.Item class={menuClasses.item} data-testid="admin-users-role-{u.id}" onSelect={() => changeRole(u, u.role === 'admin' ? 'user' : 'admin')}>
-                          {#if u.role === 'admin'}<User aria-hidden="true" />{$t('admin.users.make_user')}{:else}<Shield aria-hidden="true" />{$t('admin.users.make_admin')}{/if}
-                        </DropdownMenu.Item>
+                        {#if u.role === 'admin' || !u.test_account}
+                          <DropdownMenu.Item class={menuClasses.item} data-testid="admin-users-role-{u.id}" onSelect={() => changeRole(u, u.role === 'admin' ? 'user' : 'admin')}>
+                            {#if u.role === 'admin'}<User aria-hidden="true" />{$t('admin.users.make_user')}{:else}<Shield aria-hidden="true" />{$t('admin.users.make_admin')}{/if}
+                          </DropdownMenu.Item>
+                        {/if}
                         {#if u.role !== 'admin'}
                           <DropdownMenu.Item class={menuClasses.item} data-testid="admin-users-test-account-{u.id}" onSelect={() => toggleTestAccount(u)}>
                             <FlaskConical aria-hidden="true" />

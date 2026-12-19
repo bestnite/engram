@@ -91,46 +91,44 @@
       {/if}
     </SettingsSection>
 
-    <SettingsSection title={$t('account.email.change_heading')} description={$t('account.email.change_hint')}>
-      {#if testAccount}
-        <p data-testid="email-change-test-account" class="text-[13px] text-muted-foreground">{$t('account.email.test_account_notice')}</p>
-      {:else if !mailReady}
-        <p data-testid="email-not-configured" class="mb-4 text-[13px] text-warning">{$t('account.error.mail_not_configured')}</p>
-      {/if}
-      {#if !testAccount}
-      <form onsubmit={handleSubmit} class="flex max-w-xl flex-wrap items-end gap-2">
-        <div class="min-w-56 flex-1">
-          <label for="email-new" class="block text-sm font-medium text-foreground">{$t('account.email.change_label')}</label>
-          <input
-            id="email-new"
-            name="email"
-            type="email"
-            autocomplete="email"
-            required
-            bind:value={newEmail}
-            disabled={submitting || !mailReady}
-            class="field-input mt-1.5 w-full text-sm disabled:opacity-50"
-          />
-        </div>
-        <div class="min-w-56 flex-1">
-          <label for="email-password" class="block text-sm font-medium text-foreground">{$t('account.email.password_label')}</label>
-          <input
-            id="email-password"
-            name="password"
-            type="password"
-            autocomplete="current-password"
-            required
-            bind:value={password}
-            disabled={submitting || !mailReady}
-            class="field-input mt-1.5 w-full text-sm disabled:opacity-50"
-          />
-        </div>
-        <Button type="submit" loading={submitting} disabled={!mailReady || !newEmail.trim() || !password} variant="primary" size="lg">
-          {$t('account.email.change_submit')}
-        </Button>
-      </form>
-      {/if}
-    </SettingsSection>
+    {#if !testAccount}
+      <SettingsSection title={$t('account.email.change_heading')} description={$t('account.email.change_hint')}>
+        {#if !mailReady}
+          <p data-testid="email-not-configured" class="mb-4 text-[13px] text-warning">{$t('account.error.mail_not_configured')}</p>
+        {/if}
+        <form onsubmit={handleSubmit} class="flex max-w-xl flex-wrap items-end gap-2">
+          <div class="min-w-56 flex-1">
+            <label for="email-new" class="block text-sm font-medium text-foreground">{$t('account.email.change_label')}</label>
+            <input
+              id="email-new"
+              name="email"
+              type="email"
+              autocomplete="email"
+              required
+              bind:value={newEmail}
+              disabled={submitting || !mailReady}
+              class="field-input mt-1.5 w-full text-sm disabled:opacity-50"
+            />
+          </div>
+          <div class="min-w-56 flex-1">
+            <label for="email-password" class="block text-sm font-medium text-foreground">{$t('account.email.password_label')}</label>
+            <input
+              id="email-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              required
+              bind:value={password}
+              disabled={submitting || !mailReady}
+              class="field-input mt-1.5 w-full text-sm disabled:opacity-50"
+            />
+          </div>
+          <Button type="submit" loading={submitting} disabled={!mailReady || !newEmail.trim() || !password} variant="primary" size="lg">
+            {$t('account.email.change_submit')}
+          </Button>
+        </form>
+      </SettingsSection>
+    {/if}
   {/if}
 
   <!-- Notification preferences come with their own read, save and error state, independent of the change-email form above. -->
