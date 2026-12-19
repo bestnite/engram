@@ -156,6 +156,25 @@ func TestSessionCookieFlags(t *testing.T) {
 	}
 }
 
+// TestStartSessionWithoutRequest keeps StartSession usable from a bare gin test context that has no
+// request attached: session metadata is optional, so the session must still be created with no IP or UA.
+func TestStartSessionWithoutRequest(t *testing.T) {
+	e := newTestEnv(t)
+	u := e.createUser(t, "empty_context")
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	sess, err := e.manager.StartSession(context.Background(), c, u.ID)
+	if err != nil {
+		t.Fatalf("StartSession() error = %v", err)
+	}
+	if sess.IP != nil || sess.UserAgent != nil {
+		t.Errorf("session metadata = (%v, %v), want both nil without a request", sess.IP, sess.UserAgent)
+	}
+	if len(rec.Result().Cookies()) == 0 {
+		t.Error("StartSession did not set the session cookie")
+	}
+}
+
 func TestSessionRejectsTamperedCookie(t *testing.T) {
 	e := newTestEnv(t)
 	u := e.createUser(t, "bob")

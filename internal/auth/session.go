@@ -212,7 +212,7 @@ func (m *Manager) SessionHandle(sessionID string) string {
 // The values are display-only and live on the session row until expiry; the User-Agent is capped
 // so an oversized header cannot bloat every active session row.
 func sessionClientMeta(c *gin.Context) (*string, *string) {
-	if c == nil {
+	if c == nil || c.Request == nil {
 		return nil, nil
 	}
 	ip := strings.TrimSpace(c.ClientIP())
