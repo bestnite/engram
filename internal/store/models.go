@@ -278,11 +278,11 @@ type Review struct {
 	ID              uint64    `gorm:"primaryKey" json:"-"`
 	PublicID        string    `gorm:"column:public_id;uniqueIndex" json:"id"`
 	CardID          uint64    `gorm:"not null;index:idx_reviews_card,priority:1" json:"card_id"`
-	UserID          uint64    `gorm:"not null;index:idx_reviews_user_day,priority:1" json:"user_id"`
+	UserID          uint64    `gorm:"not null;index:idx_reviews_user_day,priority:1;index:idx_reviews_user_reviewed,priority:1" json:"user_id"`
 	Rating          int       `gorm:"not null" json:"rating"`       // 1=Again 2=Hard 3=Good 4=Easy
 	GradeSource     string    `gorm:"not null" json:"grade_source"` // self | typed | llm
 	GradeDetailJSON *string   `gorm:"column:grade_detail_json" json:"grade_detail_json,omitempty"`
-	ReviewedAt      time.Time `gorm:"not null;index:idx_reviews_card,priority:2" json:"reviewed_at"`
+	ReviewedAt      time.Time `gorm:"not null;index:idx_reviews_card,priority:2;index:idx_reviews_user_reviewed,priority:2" json:"reviewed_at"`
 	ReviewDay       string    `gorm:"not null;index:idx_reviews_user_day,priority:2" json:"review_day"`
 	ElapsedMS       *int      `gorm:"column:elapsed_ms" json:"elapsed_ms,omitempty"`
 	DurationDays    *float64  `json:"duration_days,omitempty"`

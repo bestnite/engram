@@ -69,6 +69,15 @@ type getNoteIn struct {
 // getStatsIn takes no arguments.
 type getStatsIn struct{}
 
+// getReviewHistoryIn is the input of get_review_history; all filters are optional and combine with AND.
+type getReviewHistoryIn struct {
+	Day    string `json:"day,omitempty" jsonschema:"filter by review day: YYYY-MM-DD or today (the caller's current review day); omit for all days"`
+	DeckID string `json:"deck_id,omitempty" jsonschema:"only reviews of cards in this deck (public deck id)"`
+	Rating *int   `json:"rating,omitempty" jsonschema:"only ratings 1=again, 2=hard, 3=good, 4=easy"`
+	Limit  *int   `json:"limit,omitempty" jsonschema:"page size (1..200); omit for 50"`
+	Cursor string `json:"cursor,omitempty" jsonschema:"next_cursor from the previous page; empty for the first page"`
+}
+
 // listNoteTypesIn is the input of list_note_types: the deck whose note types to list.
 type listNoteTypesIn struct {
 	DeckID string `json:"deck_id" jsonschema:"the public id of the deck whose note types to list"`
@@ -495,6 +504,30 @@ func (s *Server) cleanupEmptyCards(ctx context.Context, id Identity, in cleanupE
 
 func (s *Server) getStats(ctx context.Context, id Identity, _ getStatsIn) (any, error) {
 	return s.api.Stats(ctx, id.User)
+}
+
+// getReviewHistory lists the caller's own review log; it goes through the same service method as REST `GET /reviews`.
+func (s *Server) getReviewHistory(ctx context.Context, id Identity, in getReviewHistoryIn) (any, error) {
+	var deckID uint64
+	if raw := strings.TrimSpace(in.DeckID); raw != "" {
+		d, err := s.api.DeckByPublicID(ctx, raw)
+		if err != nil {
+			return nil, err
+		}
+		deckID = d.ID
+	}
+	limit := store.DefaultReviewHistoryPageSize
+	if in.Limit != nil {
+		limit = *in.Limit
+	}
+	rating := 0
+	if in.Rating != nil {
+		if *in.Rating < 1 || *in.Rating > 4 {
+			return nil, api.InvalidRequest("rating must be between 1 and 4")
+		}
+		rating = *in.Rating
+	}
+	return s.api.ListReviewHistory(ctx, id.User, deckID, in.Day, rating, limit, in.Cursor)
 }
 
 func (s *Server) createExportDownload(ctx context.Context, id Identity, in exportDeckIn) (*api.ExportDownload, error) {
