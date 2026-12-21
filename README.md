@@ -79,7 +79,7 @@ Engram exposes a comprehensive suite of MCP tools designed for LLM workflows:
 - **Deck & Tag Management**: Browse, create, update, or delete decks (`list_decks`, `create_deck`, `update_deck`, `delete_deck`, `bulk_decks`, `list_deck_tags`).
 - **Note & Card Authoring**: Search and inspect notes, or batch-create flashcards from reading materials using flexible templates (`search_notes`, `get_note`, `create_notes`, `update_note`, `bulk_notes`).
 - **Study & Automated Grading**: Fetch due cards, submit self-evaluations or answers for automated grading, postpone cards, or adjust daily limits (`get_due_cards`, `submit_review`, `bury_card`, `add_extra_new_cards`).
-- **Statistics & Insights**: Query study summaries, due queues, and retention rates (`get_stats`).
+- **Statistics & Insights**: Query study summaries, due queues, and retention rates (`get_stats`), and list what was reviewed on a given day (`get_review_history`).
 - **Package Import & Export**: Import Anki packages or generate one-time download/upload tickets for large archives without saturating LLM context windows (`import_deck`, `create_import_upload`, `create_export_download`).
 
 ---

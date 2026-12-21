@@ -258,6 +258,16 @@ type listDeckTagsIn struct {
 	DeckID string `json:"deck_id" jsonschema:"public id of the deck whose tags to list"`
 }
 
+// getReviewHistoryIn is the input of get_review_history (see api.ReviewHistoryInput).
+type getReviewHistoryIn struct {
+	Day     string `json:"day,omitempty" jsonschema:"review day as YYYY-MM-DD; default is today in the caller's timezone and day cutoff"`
+	DeckID  string `json:"deck_id,omitempty" jsonschema:"deck public id; default is every visible deck"`
+	Rating  int    `json:"rating,omitempty" jsonschema:"only this grade, 1..4"`
+	NewOnly bool   `json:"new_only,omitempty" jsonschema:"only cards studied as new on that day"`
+	Limit   int    `json:"limit,omitempty" jsonschema:"page size, default 100, at most 500"`
+	Offset  int    `json:"offset,omitempty" jsonschema:"number of reviews to skip"`
+}
+
 // submitReviewIn is the input of submit_review. The rules match REST (see api.SubmitReviewInput):
 // self-graded card types give rating, answer-based card types give answer or give_up; grade_source accepts only self.
 type submitReviewIn struct {
@@ -495,6 +505,12 @@ func (s *Server) cleanupEmptyCards(ctx context.Context, id Identity, in cleanupE
 
 func (s *Server) getStats(ctx context.Context, id Identity, _ getStatsIn) (any, error) {
 	return s.api.Stats(ctx, id.User)
+}
+
+func (s *Server) getReviewHistory(ctx context.Context, id Identity, in getReviewHistoryIn) (any, error) {
+	return s.api.ReviewHistory(ctx, id.User, api.ReviewHistoryInput{
+		Day: in.Day, DeckID: in.DeckID, Rating: in.Rating, NewOnly: in.NewOnly, Limit: in.Limit, Offset: in.Offset,
+	})
 }
 
 func (s *Server) createExportDownload(ctx context.Context, id Identity, in exportDeckIn) (*api.ExportDownload, error) {

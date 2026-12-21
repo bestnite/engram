@@ -79,7 +79,7 @@ Engram 提供了覆盖完整学习工作流的 23 个 MCP 工具：
 - **卡组与标签管理**：查看、新建、重命名、暂停或删除卡组，列出卡组标签（`list_decks`、`create_deck`、`update_deck`、`delete_deck`、`bulk_decks`、`list_deck_tags`）。
 - **笔记与制卡**：智能体可查询笔记内容，或根据阅读资料批量生成闪卡，支持富文本 HTML 字段与自定义模板（`search_notes`、`get_note`、`create_notes`、`update_note`、`bulk_notes`）。
 - **复习与智能判分**：获取待复习卡片、提交自评或作答内容由服务端自动判分、临时推迟卡片或追加当日新卡（`get_due_cards`、`submit_review`、`bury_card`、`add_extra_new_cards`）。
-- **学习统计与洞察**：获取学习摘要、队列分布与留存率统计（`get_stats`）。
+- **学习统计与洞察**：获取学习摘要、队列分布与留存率统计（`get_stats`），并查看某一天复习过的卡片（`get_review_history`）。
 - **卡组包导入导出**：支持直接导入 `.apkg` 卡组，或通过一次性上传/下载链接处理大文件，避免大体积二进制数据占用 LLM 上下文（`import_deck`、`create_import_upload`、`create_export_download`）。
 
 ---

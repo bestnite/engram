@@ -339,6 +339,7 @@ var toolScopes = map[string]string{
 	"bulk_notes":             store.ScopeWrite,
 	"import_deck":            store.ScopeWrite,
 	"create_import_upload":   store.ScopeWrite,
+	"get_review_history":     store.ScopeRead,
 	"get_due_cards":          store.ScopeReview,
 	"submit_review":          store.ScopeReview,
 	"add_extra_new_cards":    store.ScopeReview,
@@ -369,6 +370,7 @@ func (s *Server) build(id Identity) *sdkmcp.Server {
 	addTool(s, srv, id, "get_note", "Read one note by its public id.", s.getNote)
 	addTool(s, srv, id, "list_deck_tags", "List the tags used in a deck with the number of notes carrying each; use them as the tags filter of get_due_cards.", s.listDeckTags)
 	addTool(s, srv, id, "get_stats", "Summary statistics: due count, reviews, retention, notes and cards. retention is true retention: the share of due reviews (cards already in the Review state) not rated Again, over all history; retention_total and retention_passed are its denominator and numerator, and retention_total = 0 means there is no retention data yet.", s.getStats)
+	addTool(s, srv, id, "get_review_history", "List what the caller reviewed on one review day (default: today), oldest first, with each card's fields and tags. new_only keeps the cards studied for the first time, rating filters by grade (1 Again, 2 Hard, 3 Good, 4 Easy), deck_id narrows to one deck. Page with limit and offset; total counts every match. A card reviewed several times appears once per review. Mirrors REST GET /reviews.", s.getReviewHistory)
 	addTool(s, srv, id, "list_note_types", "List one deck's note types, each with its field ids and names, templates and CSS. Field values in create_notes and update_note are HTML strings keyed by field name. Call it before writing notes so the note_type id and field names are known.", s.listNoteTypes)
 	addTool(s, srv, id, "get_note_type", "Read one note type of a deck: its fields (id, name and options), templates and CSS. Field values in create_notes and update_note are HTML strings keyed by field name.", s.getNoteType)
 	addTool(s, srv, id, "list_note_type_stocks", "List stock note type definitions.", s.listNoteTypeStocks)
