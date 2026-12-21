@@ -220,7 +220,7 @@ func TestReadOnlyKeySeesNoWriteTools(t *testing.T) {
 	cs := connect(t, ts.URL, key)
 
 	got := toolNames(t, cs)
-	want := []string{"create_export_download", "get_note", "get_note_type", "get_stats", "list_answer_controls", "list_deck_tags", "list_decks", "list_empty_cards", "list_note_type_stocks", "list_note_types", "search_notes"}
+	want := []string{"create_export_download", "get_note", "get_note_type", "get_review_history", "get_stats", "list_answer_controls", "list_deck_tags", "list_decks", "list_empty_cards", "list_note_type_stocks", "list_note_types", "search_notes"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("read-only tools/list = %v, want %v", got, want)
 	}

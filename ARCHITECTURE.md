@@ -225,6 +225,13 @@ table lists the internal packages; the `frontend` package `internal/web` embeds 
   second hard-coded list. `GET /api/v1/media` lists the caller's readable media with keyset paging
   and the `deck`, `class`, `state` and `q` filters; each item carries the names and decks visible to
   the caller, the reclamation state and the cleanup time when the collector has stamped it.
+  `GET /api/v1/reviews` lists the caller's own review log newest first with keyset paging through
+  `cursor` and `next_cursor`, optional `day` (`YYYY-MM-DD`, or `today` resolved from the caller's
+  timezone and day cutoff), `deck` and `rating` (1-4) filters; the MCP tool `get_review_history`
+  calls the same service. Only reviews of live cards in decks the caller can currently read are
+  returned; each item carries the rating, timestamps and the card's fields, tags, template and
+  field order. The lifetime counts in `get_stats` still cover deleted content and revoked grants,
+  so those counts can exceed the rows this list returns.
 - **MCP clients.** `/mcp` (`internal/mcp`) accepts API keys only and re-resolves the identity on
   every request. Note type tools list stocks and answer controls, list and read a deck's types,
   create, update, delete and change types, and list or clean up empty cards. `create_notes`

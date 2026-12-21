@@ -107,6 +107,12 @@ func TestToolsMatchREST(t *testing.T) {
 		t.Errorf("submit_review MCP=%v REST=%v", stripReviewIDs(mcpRev), stripReviewIDs(restRev))
 	}
 
+	// get_review_history: the same filters and the same response as REST (the two reviews above are the only rows).
+	mcpHist, _, _ := callTool(t, cs, "get_review_history", map[string]any{"deck_id": deck.PublicID, "limit": 50})
+	if _, restHist := rest(t, base, http.MethodGet, fmt.Sprintf("/api/v1/reviews?deck=%s&limit=50", deck.PublicID), key, ""); !reflect.DeepEqual(mcpHist, restHist) {
+		t.Errorf("get_review_history MCP=%v REST=%v", mcpHist, restHist)
+	}
+
 	// delete_note (kept last, so the export and review queue above are not affected)
 	mcpDel, _, _ := callTool(t, cs, "delete_note", map[string]any{"note_id": note1})
 	_, restDel := rest(t, base, http.MethodDelete, fmt.Sprintf("/api/v1/notes/%s", note2), key, "")
