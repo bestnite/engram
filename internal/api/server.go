@@ -210,6 +210,7 @@ func (a *API) Register(r gin.IRouter) {
 	v1.GET("/review/due", a.authn.RequireScope(store.ScopeReview), a.dueCards)
 	v1.POST("/review", a.authn.RequireScope(store.ScopeReview), a.submitReview)
 	v1.GET("/reviews", a.authn.RequireScope(store.ScopeRead), a.listReviewHistory)
+	v1.POST("/reviews/undo", a.authn.RequireScope(store.ScopeReview), a.undoReview)
 	v1.POST("/cards/:id/bury", a.authn.RequireScope(store.ScopeReview), a.postCardBury)
 	v1.PUT("/cards/:id/suspension", a.authn.RequireScope(store.ScopeReview), a.putCardSuspension)
 	v1.DELETE("/cards/:id/suspension", a.authn.RequireScope(store.ScopeReview), a.deleteCardSuspension)

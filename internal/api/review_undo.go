@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
 	"git.nite07.com/nite/engram/internal/schedule"
@@ -95,4 +96,30 @@ func (a *API) UndoReview(ctx context.Context, u *store.User, in UndoReviewInput)
 		Version:   restored.Version,
 		Stability: restored.Stability,
 	}, nil
+}
+
+// undoReviewRequest is the body of POST /api/v1/reviews/undo: the target card's external id and the card state version the caller read.
+type undoReviewRequest struct {
+	CardID          string `json:"card_id"`
+	ExpectedVersion int    `json:"expected_version"`
+}
+
+// undoReview serves REST POST /api/v1/reviews/undo, scope: review. It is the API-key transport of the same service method
+// as the web review page and the MCP tool undo_review; the service validates the card id and returns the restored state.
+func (a *API) undoReview(c *gin.Context) {
+	u, _ := CurrentUser(c)
+	var req undoReviewRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		abortError(c, http.StatusBadRequest, CodeInvalidRequest, "")
+		return
+	}
+	result, err := a.UndoReview(c.Request.Context(), u, UndoReviewInput{
+		CardID:          req.CardID,
+		ExpectedVersion: req.ExpectedVersion,
+	})
+	if err != nil {
+		writeServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
 }
