@@ -453,8 +453,14 @@ func (a *API) ListNotes(ctx context.Context, userID, deckID uint64, opts store.N
 	if err != nil {
 		return nil, 0, err
 	}
+	switch opts.Status {
+	case "", store.NoteStatusActive, store.NoteStatusDeleted, store.NoteStatusAll, store.NoteStatusSuspended:
+	default:
+		return nil, 0, newServiceError(http.StatusBadRequest, CodeInvalidRequest, "invalid status")
+	}
 	opts = store.NormalizeNoteListOptions(opts)
 	opts.DeckID = d.ID
+	opts.ViewerUserID = userID
 	notes, total, err := a.notes.List(ctx, opts)
 	if err != nil {
 		a.logger.Error("list notes failed", "deck_id", d.ID, "error", err)

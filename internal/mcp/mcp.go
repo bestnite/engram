@@ -348,6 +348,8 @@ var toolScopes = map[string]string{
 	"set_deck_paused":        store.ScopeReview,
 	"update_deck_settings":   store.ScopeReview,
 	"bury_card":              store.ScopeReview,
+	"set_card_suspended":     store.ScopeReview,
+	"set_note_suspended":     store.ScopeReview,
 }
 
 const instructions = "Engram library and scheduler. Tools mirror the REST /api/v1 surface " +
@@ -399,6 +401,8 @@ func (s *Server) build(id Identity) *sdkmcp.Server {
 	addTool(s, srv, id, "undo_review", "Undo the caller's last review of one card: restores the card state and due time to before that grade, deletes that review row and records a review.undo audit row. expected_version is the card state version the caller read, usually the version returned right after submitting the grade; a mismatch returns version_conflict, and a card with no review returns conflict. Mirrors REST POST /reviews/undo.", s.undoReview)
 	addTool(s, srv, id, "add_extra_new_cards", "Allow extra new cards in one deck for the caller's current review day only, after the daily new card limit is reached. The deck settings do not change, the next review day returns to the daily limit, and other members of a shared deck are not affected. Decks without a daily new card limit return invalid_request. get_due_cards then includes the extra new cards.", s.addExtraNewCards)
 	addTool(s, srv, id, "bury_card", "Postpone one card to the start of the caller's next review day: it leaves today's get_due_cards without any change to its progress and writes no review. The next day is computed in the caller's timezone and day cutoff. Only the caller's own progress is affected, so a reader of a shared deck may bury cards. Mirrors REST POST /cards/{id}/bury.", s.buryCard)
+	addTool(s, srv, id, "set_card_suspended", "Suspend or unsuspend one card for the caller only. Only the caller's own progress is affected, so a reader of a shared deck may suspend cards. Mirrors REST PUT /cards/{id}/suspension when suspended is true and DELETE /cards/{id}/suspension when suspended is false.", s.setCardSuspended)
+	addTool(s, srv, id, "set_note_suspended", "Suspend or unsuspend all of the caller's cards under one note for the caller only. Only the caller's own progress is affected, so a reader of a shared deck may suspend cards. Mirrors REST PUT /notes/{id}/suspension when suspended is true and DELETE /notes/{id}/suspension when suspended is false.", s.setNoteSuspended)
 	addTool(s, srv, id, "set_deck_paused", "Pause or resume one deck for the caller only. A paused deck stays in list_decks with paused=true but leaves get_due_cards when no deck is given, the due count of get_stats and the reminder mail; naming the deck in get_due_cards still returns its cards. Other members of a shared deck are not affected, progress is kept, and cards keep falling due while the deck is paused. Pausing twice or resuming twice is not an error.", s.setDeckPaused)
 	addTool(s, srv, id, "update_deck_settings", "Update the caller's own daily study limits on a deck (new_per_day and reviews_per_day; 0 means unlimited; omitted values stay unchanged). The owner and every shared member change only their own limits. Mirrors REST PATCH /decks/{id}/study-settings.", s.updateDeckSettings)
 

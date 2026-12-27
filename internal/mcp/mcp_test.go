@@ -250,7 +250,7 @@ func TestWriteAndReviewKeysSeeOwnTools(t *testing.T) {
 	}
 
 	r := connect(t, ts.URL, newKey(t, keys, u.ID, []string{store.ScopeReview}))
-	wantR := []string{"add_extra_new_cards", "bury_card", "get_due_cards", "set_deck_paused", "submit_review", "undo_review", "update_deck_settings"}
+	wantR := []string{"add_extra_new_cards", "bury_card", "get_due_cards", "set_card_suspended", "set_deck_paused", "set_note_suspended", "submit_review", "undo_review", "update_deck_settings"}
 	if got := toolNames(t, r); !reflect.DeepEqual(got, wantR) {
 		t.Fatalf("review tools/list = %v, want %v", got, wantR)
 	}

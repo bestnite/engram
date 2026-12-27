@@ -56,7 +56,7 @@ type searchNotesIn struct {
 	DeckID  string `json:"deck_id" jsonschema:"the public id of the deck to search in"`
 	Query   string `json:"q,omitempty" jsonschema:"keywords matched case-insensitively against the text of the note fields; every whitespace-separated term must occur"`
 	Tag     string `json:"tag,omitempty" jsonschema:"exact tag filter"`
-	Status  string `json:"status,omitempty" jsonschema:"note status filter"`
+	Status  string `json:"status,omitempty" jsonschema:"note status filter: active (default), deleted, all, or suspended"`
 	Page    int    `json:"page,omitempty" jsonschema:"page number, 1-based"`
 	PerPage int    `json:"per_page,omitempty" jsonschema:"items per page"`
 }
@@ -312,6 +312,18 @@ type updateDeckSettingsIn struct {
 	DeckID        string `json:"deck_id" jsonschema:"public id of the deck whose caller study settings to update"`
 	NewPerDay     *int   `json:"new_per_day,omitempty" jsonschema:"daily new-card limit for the caller; 0 means unlimited; omit to keep the current value"`
 	ReviewsPerDay *int   `json:"reviews_per_day,omitempty" jsonschema:"daily review limit for the caller; 0 means unlimited; omit to keep the current value"`
+}
+
+// setCardSuspendedIn is the input of set_card_suspended.
+type setCardSuspendedIn struct {
+	CardID    string `json:"card_id" jsonschema:"public id of the card to suspend or unsuspend"`
+	Suspended bool   `json:"suspended" jsonschema:"true suspends the card for the caller, false unsuspends it"`
+}
+
+// setNoteSuspendedIn is the input of set_note_suspended.
+type setNoteSuspendedIn struct {
+	NoteID    string `json:"note_id" jsonschema:"public id of the note whose cards to suspend or unsuspend"`
+	Suspended bool   `json:"suspended" jsonschema:"true suspends the caller's cards under the note, false unsuspends them"`
 }
 
 // ---- handlers ----
@@ -787,6 +799,18 @@ func (s *Server) updateDeckSettings(ctx context.Context, id Identity, in updateD
 		NewPerDay:     in.NewPerDay,
 		ReviewsPerDay: in.ReviewsPerDay,
 	})
+}
+
+// setCardSuspended suspends or unsuspends one card for the caller: the same service method as REST
+// PUT /cards/:id/suspension (suspended true) and DELETE /cards/:id/suspension (suspended false).
+func (s *Server) setCardSuspended(ctx context.Context, id Identity, in setCardSuspendedIn) (any, error) {
+	return s.api.SetCardSuspended(ctx, id.User, id.apiKeyID(), in.CardID, in.Suspended)
+}
+
+// setNoteSuspended suspends or unsuspends all of the caller's cards under one note: the same service method as REST
+// PUT /notes/:id/suspension (suspended true) and DELETE /notes/:id/suspension (suspended false).
+func (s *Server) setNoteSuspended(ctx context.Context, id Identity, in setNoteSuspendedIn) (any, error) {
+	return s.api.SetNoteSuspended(ctx, id.User, id.apiKeyID(), in.NoteID, in.Suspended)
 }
 
 // toImportRequest turns the MCP input arguments into the service layer's ImportRequest; shared by both tools.

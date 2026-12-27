@@ -253,7 +253,11 @@ table lists the internal packages; the `frontend` package `internal/web` embeds 
   `card_id` and `expected_version` and calls the same service as REST `POST /api/v1/reviews/undo`.
   `update_deck_settings`
   changes the caller's own daily study limits on a deck, the same operation as REST
-  `PATCH /api/v1/decks/:id/study-settings`.
+  `PATCH /api/v1/decks/:id/study-settings`. `set_card_suspended`
+  and `set_note_suspended` (scope `review`) mirror REST card and note suspension for the caller only.
+  Deck note listing (`GET /decks/:id/notes` and MCP `search_notes`) accepts `status` `active`
+  (the default), `deleted`, `all` or `suspended` (live notes with at least one undeleted card
+  the caller suspended); any other value is `400 invalid_request`.
 - **One business layer.** A REST handler and the MCP tool for the same operation call the same
   `internal/api` service method, so validation and results cannot drift between transports.
   Service errors (`ServiceError`) carry an HTTP status, a stable English `code`, and a message.

@@ -85,6 +85,8 @@ func TestToolSchemasDeclareStringIDs(t *testing.T) {
 		"set_deck_paused":      "deck_id",
 		"update_deck_settings": "deck_id",
 		"bury_card":            "card_id",
+		"set_card_suspended":   "card_id",
+		"set_note_suspended":   "note_id",
 	}
 	for tool, field := range stringFields {
 		node := propType(t, findTool(t, cs, tool), field)
