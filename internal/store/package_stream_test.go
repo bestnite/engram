@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -307,6 +308,54 @@ func TestResolvePackageLimits(t *testing.T) {
 	wantEnv := PackageImportLimits{MaxPackageBytes: 21, MaxEntries: 22, MaxUnpackedBytes: 23}
 	if got := ResolvePackageLimits(ctx, db); got != wantEnv {
 		t.Fatalf("environment = %+v, want %+v", got, wantEnv)
+	}
+}
+
+// TestResolvePackageIntBounds keeps count caps inside int's range on every platform: a value
+// above math.MaxInt is rejected like any other invalid value, so it falls through to the next
+// source instead of being truncated by the int64-to-int conversion.
+func TestResolvePackageIntBounds(t *testing.T) {
+	db := packageDatabases(t)["sqlite"]
+	ctx := context.Background()
+	overInt := strconv.FormatUint(uint64(math.MaxInt)+1, 10)
+	maxInt := strconv.FormatInt(int64(math.MaxInt), 10)
+	t.Setenv(EnvPackageMaxEntries, "")
+	t.Setenv(EnvPackageMaxConcurrentImports, "")
+	now := time.Now().UTC()
+
+	if err := PutSetting(ctx, db, SettingKeyPackageMaxEntries, overInt, nil, now); err != nil {
+		t.Fatalf("PutSetting(%s): %v", SettingKeyPackageMaxEntries, err)
+	}
+	if got := ResolvePackageLimits(ctx, db).MaxEntries; got != DefaultPackageImportLimits().MaxEntries {
+		t.Fatalf("MaxEntries with out-of-range settings = %d, want default %d", got, DefaultPackageImportLimits().MaxEntries)
+	}
+
+	if err := PutSetting(ctx, db, SettingKeyPackageMaxEntries, "321", nil, now); err != nil {
+		t.Fatalf("PutSetting(%s): %v", SettingKeyPackageMaxEntries, err)
+	}
+	t.Setenv(EnvPackageMaxEntries, overInt)
+	if got := ResolvePackageLimits(ctx, db).MaxEntries; got != 321 {
+		t.Fatalf("MaxEntries with out-of-range environment = %d, want settings 321", got)
+	}
+
+	t.Setenv(EnvPackageMaxEntries, maxInt)
+	if got := ResolvePackageLimits(ctx, db).MaxEntries; got != math.MaxInt {
+		t.Fatalf("MaxEntries with maxInt environment = %d, want %d", got, math.MaxInt)
+	}
+
+	if err := PutSetting(ctx, db, SettingKeyPackageMaxConcurrentImports, overInt, nil, now); err != nil {
+		t.Fatalf("PutSetting(%s): %v", SettingKeyPackageMaxConcurrentImports, err)
+	}
+	if got := ResolvePackageMaxConcurrentImports(ctx, db); got != DefaultPackageMaxConcurrentImports {
+		t.Fatalf("MaxConcurrentImports with out-of-range settings = %d, want default %d", got, DefaultPackageMaxConcurrentImports)
+	}
+
+	if err := PutSetting(ctx, db, SettingKeyPackageMaxConcurrentImports, "5", nil, now); err != nil {
+		t.Fatalf("PutSetting(%s): %v", SettingKeyPackageMaxConcurrentImports, err)
+	}
+	t.Setenv(EnvPackageMaxConcurrentImports, overInt)
+	if got := ResolvePackageMaxConcurrentImports(ctx, db); got != 5 {
+		t.Fatalf("MaxConcurrentImports with out-of-range environment = %d, want settings 5", got)
 	}
 }
 
