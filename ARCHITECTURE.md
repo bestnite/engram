@@ -235,11 +235,17 @@ table lists the internal packages; the `frontend` package `internal/web` embeds 
   `card_id` and `expected_version` and undoes the caller's last grade on that card: it deletes
   that review row, restores the card state from before the grade, writes one `review.undo`
   audit row, and returns `card_id`, `state`, `due_at`, the incremented `version` and `stability`.
+  `PATCH /api/v1/decks/:id/study-settings`
+  changes the caller's own daily `new_per_day` and `reviews_per_day` limits on a deck (any member
+  affects only themselves; 0 means unlimited, omitted fields stay unchanged).
 - **MCP clients.** `/mcp` (`internal/mcp`) accepts API keys only and re-resolves the identity on
   every request. Note type tools list stocks and answer controls, list and read a deck's types,
   create, update, delete and change types, and list or clean up empty cards. `create_notes`
   and `update_note` take `note_type` and send field values as an HTML map. `undo_review` takes
   `card_id` and `expected_version` and calls the same service as REST `POST /api/v1/reviews/undo`.
+  `update_deck_settings`
+  changes the caller's own daily study limits on a deck, the same operation as REST
+  `PATCH /api/v1/decks/:id/study-settings`.
 - **One business layer.** A REST handler and the MCP tool for the same operation call the same
   `internal/api` service method, so validation and results cannot drift between transports.
   Service errors (`ServiceError`) carry an HTTP status, a stable English `code`, and a message.

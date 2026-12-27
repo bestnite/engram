@@ -71,19 +71,20 @@ func TestToolSchemasDeclareStringIDs(t *testing.T) {
 	cs := connect(t, ts.URL, newKey(t, keys, u.ID, []string{store.ScopeRead, store.ScopeWrite, store.ScopeReview}))
 
 	stringFields := map[string]string{
-		"create_deck":         "preset_id",
-		"search_notes":        "deck_id",
-		"get_review_history":  "deck_id",
-		"create_notes":        "deck_id",
-		"update_note":         "note_id",
-		"delete_note":         "note_id",
-		"delete_deck":         "deck_id",
-		"get_due_cards":       "deck_id",
-		"submit_review":       "card_id",
-		"list_deck_tags":      "deck_id",
-		"add_extra_new_cards": "deck_id",
-		"set_deck_paused":     "deck_id",
-		"bury_card":           "card_id",
+		"create_deck":          "preset_id",
+		"search_notes":         "deck_id",
+		"get_review_history":   "deck_id",
+		"create_notes":         "deck_id",
+		"update_note":          "note_id",
+		"delete_note":          "note_id",
+		"delete_deck":          "deck_id",
+		"get_due_cards":        "deck_id",
+		"submit_review":        "card_id",
+		"list_deck_tags":       "deck_id",
+		"add_extra_new_cards":  "deck_id",
+		"set_deck_paused":      "deck_id",
+		"update_deck_settings": "deck_id",
+		"bury_card":            "card_id",
 	}
 	for tool, field := range stringFields {
 		node := propType(t, findTool(t, cs, tool), field)
@@ -118,14 +119,15 @@ func TestToolsRejectNumericIDs(t *testing.T) {
 	cs := connect(t, ts.URL, newKey(t, keys, u.ID, []string{store.ScopeRead, store.ScopeWrite, store.ScopeReview}))
 
 	numeric := map[string]map[string]any{
-		"search_notes":        {"deck_id": deck.ID},
-		"get_review_history":  {"deck_id": deck.ID},
-		"get_due_cards":       {"deck_id": deck.ID},
-		"list_deck_tags":      {"deck_id": deck.ID},
-		"add_extra_new_cards": {"deck_id": deck.ID},
-		"submit_review":       {"card_id": deck.ID, "rating": 3},
-		"update_note":         {"note_id": deck.ID, "note_type": "nt-1", "fields": map[string]any{"front": "x", "back": "y"}},
-		"delete_deck":         {"deck_id": deck.ID},
+		"search_notes":         {"deck_id": deck.ID},
+		"get_review_history":   {"deck_id": deck.ID},
+		"get_due_cards":        {"deck_id": deck.ID},
+		"list_deck_tags":       {"deck_id": deck.ID},
+		"add_extra_new_cards":  {"deck_id": deck.ID},
+		"update_deck_settings": {"deck_id": deck.ID, "new_per_day": 1},
+		"submit_review":        {"card_id": deck.ID, "rating": 3},
+		"update_note":          {"note_id": deck.ID, "note_type": "nt-1", "fields": map[string]any{"front": "x", "back": "y"}},
+		"delete_deck":          {"deck_id": deck.ID},
 	}
 	for name, args := range numeric {
 		if _, isErr, text := callTool(t, cs, name, args); !isErr {
@@ -155,6 +157,7 @@ func TestToolsUnknownPublicIDIsNotFound(t *testing.T) {
 		{"get_due_cards", map[string]any{"deck_ids": []any{missing}}},
 		{"list_deck_tags", map[string]any{"deck_id": missing}},
 		{"add_extra_new_cards", map[string]any{"deck_id": missing}},
+		{"update_deck_settings", map[string]any{"deck_id": missing, "new_per_day": 1}},
 		{"update_note", map[string]any{"note_id": missing, "note_type": "nt-1", "fields": map[string]any{"front": "x", "back": "y"}}},
 		{"delete_note", map[string]any{"note_id": missing}},
 		{"delete_deck", map[string]any{"deck_id": missing}},

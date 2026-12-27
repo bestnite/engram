@@ -201,6 +201,8 @@ func (a *API) Register(r gin.IRouter) {
 	v1.POST("/decks/:id/extra-new", a.authn.RequireScope(store.ScopeReview), a.postExtraNew)
 	// Pause or resume a deck for the caller only; a study choice like extra-new, so it needs the review scope.
 	v1.PUT("/decks/:id/paused", a.authn.RequireScope(store.ScopeReview), a.putDeckPaused)
+	// Change the caller's own daily study limits on a deck; any member changes only their own, and 0 means unlimited.
+	v1.PATCH("/decks/:id/study-settings", a.authn.RequireScope(store.ScopeReview), a.patchDeckStudySettings)
 	v1.POST("/decks/:id/notes", a.authn.RequireScope(store.ScopeWrite), a.importNotes)
 	v1.PATCH("/notes/:id", a.authn.RequireScope(store.ScopeWrite), a.updateNote)
 	v1.GET("/notes/:id", a.authn.RequireScope(store.ScopeRead), a.getNote)
