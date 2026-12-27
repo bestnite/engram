@@ -59,7 +59,7 @@ There is no top-level `test/` directory. Integration tests live beside the code 
 | `internal/schedule` | The go-fsrs wrapper: card state machine, queue builder, daily budgets, review submission, and undo. |
 | `internal/auth` | Local accounts, password hashing, sessions, CSRF, TOTP, OIDC, API keys, roles, and deck access checks. |
 | `internal/geoip` | Leaf package that reads a local MaxMind GeoLite2-City MMDB and resolves public client IPs to a localized display location. Lookups are optional presentation enrichment: an empty or unreadable database yields no location, and the reader reloads when the file's modification time or size changes. |
-| `internal/api` | `/api/v1` REST handlers, their authentication and rate-limit middleware, and the service layer (`service.go` and the methods on `API`) that REST and MCP share. |
+| `internal/api` | `/api/v1` REST handlers, their authentication and rate-limit middleware, the service layer (`service.go` and the methods on `API`) that REST and MCP share, and the shared direct media upload service (validation, quota check, storage, audit and single-use upload tickets) that the web upload routes and REST entries both call. |
 | `internal/mcp` | The built-in MCP server at `/mcp` (streamable HTTP). It accepts API keys only, and every tool calls an `internal/api` service method. |
 | `internal/web` | The gin router: security headers, session and locale middleware, the session-and-CSRF JSON endpoints the SPA uses (including the security page's active-session list and revoke actions), the admin API (including the test-account toggle), media proxying, the SPA shell, and the not-found fallback. It mounts `internal/api` and `internal/mcp`. |
 | `internal/media` | Local media storage around `store.MediaStore.Put`: streaming and validating uploads, serving files, and reclaiming orphans. |
@@ -225,6 +225,11 @@ table lists the internal packages; the `frontend` package `internal/web` embeds 
   second hard-coded list. `GET /api/v1/media` lists the caller's readable media with keyset paging
   and the `deck`, `class`, `state` and `q` filters; each item carries the names and decks visible to
   the caller, the reclamation state and the cleanup time when the collector has stamped it.
+  `POST /api/v1/media` (write scope) uploads one multipart file (field `file`) through the shared
+  media upload service and returns `{sha256, mime, bytes, url}`. `POST /api/v1/media/uploads` (write
+  scope) issues a single-use 15-minute upload ticket; `PUT /api/v1/media/uploads/:token` sends the
+  raw bytes with the ticket as its credential, re-checks the issuing account and API key, and
+  returns the same metadata. The web upload routes call the same upload service.
   `GET /api/v1/reviews` lists the caller's own review log newest first with keyset paging through
   `cursor` and `next_cursor`, optional `day` (`YYYY-MM-DD`, or `today` resolved from the caller's
   timezone and day cutoff), `deck` and `rating` (1-4) filters; the MCP tool `get_review_history`
@@ -241,7 +246,10 @@ table lists the internal packages; the `frontend` package `internal/web` embeds 
 - **MCP clients.** `/mcp` (`internal/mcp`) accepts API keys only and re-resolves the identity on
   every request. Note type tools list stocks and answer controls, list and read a deck's types,
   create, update, delete and change types, and list or clean up empty cards. `create_notes`
-  and `update_note` take `note_type` and send field values as an HTML map. `undo_review` takes
+  and `update_note` take `note_type` and send field values as an HTML map. `create_import_upload`
+  and `create_media_upload` issue the deck-package and media upload tickets from the same service
+  methods as REST, returning an absolute URL when `base_url` is set and a site-relative path
+  otherwise. `undo_review` takes
   `card_id` and `expected_version` and calls the same service as REST `POST /api/v1/reviews/undo`.
   `update_deck_settings`
   changes the caller's own daily study limits on a deck, the same operation as REST

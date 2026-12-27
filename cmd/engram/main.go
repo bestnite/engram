@@ -339,7 +339,8 @@ func newWebServer(ctx context.Context, cfg *config.Config, db *gorm.DB, logger *
 		Presets: store.NewPresetStore(db),
 		Cards:   store.NewCardStore(db),
 		Auditor: auditor,
-		// Inline media inside deck packages: the byte root directory is the same as media storage.
+		// Media bytes and the shared upload service: the same store the web routes and API upload entries use.
+		Media:     mediaStore,
 		MediaRoot: mediaStore.Root(),
 		// The upload ticket returns an absolute URL so agents can upload directly.
 		BaseURL: cfg.Get(config.KeyBaseURL).Value,

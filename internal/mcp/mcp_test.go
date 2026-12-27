@@ -61,6 +61,7 @@ func newEnvWithPackageFetcher(t *testing.T, fetcher api.PackageFetcher) (*api.AP
 		DB: db, Logger: logger, Keys: keys,
 		Users: store.NewUserStore(db), Decks: store.NewDeckStore(db), Notes: store.NewNoteStore(db),
 		Presets: store.NewPresetStore(db), Cards: store.NewCardStore(db), Auditor: auditor,
+		MediaRoot:      t.TempDir(),
 		PackageFetcher: fetcher,
 		ReadLimit:      100000, WriteLimit: 100000,
 	})
@@ -240,7 +241,7 @@ func TestWriteAndReviewKeysSeeOwnTools(t *testing.T) {
 	u := seedUser(t, db, "writer")
 
 	w := connect(t, ts.URL, newKey(t, keys, u.ID, []string{store.ScopeWrite}))
-	wantW := []string{"bulk_decks", "bulk_notes", "change_note_type", "cleanup_empty_cards", "create_deck", "create_import_upload", "create_note_type", "create_notes", "delete_deck", "delete_note", "delete_note_type", "import_deck", "update_deck", "update_note", "update_note_type"}
+	wantW := []string{"bulk_decks", "bulk_notes", "change_note_type", "cleanup_empty_cards", "create_deck", "create_import_upload", "create_media_upload", "create_note_type", "create_notes", "delete_deck", "delete_note", "delete_note_type", "import_deck", "update_deck", "update_note", "update_note_type"}
 	if got := toolNames(t, w); !reflect.DeepEqual(got, wantW) {
 		t.Fatalf("write tools/list = %v, want %v", got, wantW)
 	}

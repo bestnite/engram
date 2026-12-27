@@ -239,6 +239,11 @@ type createImportUploadIn struct {
 	ApplyWeights bool `json:"apply_weights,omitempty" jsonschema:"use the package's FSRS weights for a new_deck preset with preset_mode new if they can be migrated; default false; reuse and copy refuse apply_weights; into_deck and replace_deck accept but ignore it and leave the preset unchanged"`
 }
 
+// createMediaUploadIn is the input of create_media_upload: filename is optional and only guides text classification.
+type createMediaUploadIn struct {
+	Filename string `json:"filename,omitempty" jsonschema:"optional original file name; used only to classify text files, never overrides the detected bytes"`
+}
+
 // updateNoteIn is the input of update_note.
 type updateNoteIn struct {
 	NoteID string `json:"note_id" jsonschema:"the public id of the note to update"`
@@ -638,6 +643,12 @@ func (s *Server) createImportUpload(ctx context.Context, id Identity, in createI
 		IncludeProgress:     in.IncludeProgress,
 		ApplyWeights:        in.ApplyWeights,
 	})
+}
+
+// createMediaUpload issues a one-time media upload ticket: it goes through the same service method as REST `POST /media/uploads`.
+// The raw file bytes are then PUT by the agent straight to the returned URL, never passing through model output.
+func (s *Server) createMediaUpload(ctx context.Context, id Identity, in createMediaUploadIn) (*api.MediaUpload, error) {
+	return s.api.CreateMediaUpload(ctx, id.User, id.apiKeyID(), in.Filename)
 }
 
 func (s *Server) updateNote(ctx context.Context, id Identity, in updateNoteIn) (any, error) {

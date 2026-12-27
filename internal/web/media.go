@@ -1,12 +1,7 @@
 package web
 
 import (
-	"bytes"
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"io"
 	"net/http"
 	"regexp"
 
@@ -143,14 +138,6 @@ func (s *Server) deckMediaUpload(c *gin.Context) {
 	s.storeUpload(c, user, deckID)
 }
 
-// userMediaQuota resolves the media quota (bytes) of one user: the administrator's setting for that user, otherwise
-// environment variable > settings table > 0. 0 (including unconfigured) means unlimited — being off by default is
-// deliberate: no picking a number for the admin that nobody agreed to. The rule is internal/media.UserQuotaBytes, shared
-// with the deck package import chain, so the two cannot drift apart.
-func (s *Server) userMediaQuota(ctx context.Context, user *store.User) int64 {
-	return media.UserQuotaBytes(ctx, s.db, user)
-}
-
 // multipartOverheadBytes is the allowance for the upload body beyond the single-file limit (boundaries, part headers, other small fields).
 const multipartOverheadBytes = 64 << 10
 
@@ -163,8 +150,9 @@ func (s *Server) mediaUpload(c *gin.Context) {
 	s.storeUpload(c, user, 0)
 }
 
-// storeUpload reads the file field from the multipart, writes it to disk and returns metadata JSON; errors map to stable codes.
-// Both the /media and /decks/:id/media entries share this function, so the validation logic exists only once.
+// storeUpload reads the file field from the multipart and delegates validation, quota, saving and audit to the shared
+// internal/api upload service; errors map to stable codes. Both the /media and /decks/:id/media entries share this function,
+// so the web and API entries enforce the same rules.
 //
 // A non-zero deckID also registers the file's deck-scoped name and returns it as "name": the editor inserts that name, so
 // the sandboxed editing frame can show the file through the frame media route before the note is saved.
@@ -193,50 +181,36 @@ func (s *Server) storeUpload(c *gin.Context, user *store.User, deckID uint64) {
 	if header != nil {
 		name = header.Filename
 	}
-	// Validate before writing to disk: read the file into memory (bounded by the single-file limit, reading one byte extra to detect overflow),
-	// with every rejection check run after that; only on pass is it handed to the storage layer to write a temp file + rename, avoiding "half the file
-	// written before the overflow is noticed". Memory use is bounded by the single-file limit and does not grow with anything but upload concurrency.
-	raw, err := io.ReadAll(io.LimitReader(file, fileLimit+1))
+	if s.api == nil {
+		s.logger.Error("media upload unavailable: api service is not wired", "user_id", user.ID)
+		writeMediaError(c, http.StatusInternalServerError, "media_internal_error", "could not store the file")
+		return
+	}
+	saved, err := s.api.UploadMedia(ctx, user, nil, name, file)
 	if err != nil {
-		s.logger.Info("media upload read failed", "user_id", user.ID, "error", err)
-		writeMediaError(c, http.StatusBadRequest, "media_read_failed", "could not read the uploaded file")
-		return
-	}
-	if int64(len(raw)) > fileLimit {
-		status, code, msg := mediaErrorResponse(media.ErrTooLarge)
-		s.logger.Info("media upload rejected", "user_id", user.ID, "code", code)
-		writeMediaError(c, status, code, msg)
-		return
-	}
-	// Per-user total quota: checked only when a positive limit is configured; 0/unconfigured = unlimited.
-	if quota := s.userMediaQuota(ctx, user); quota > 0 {
-		if !s.checkMediaQuota(c, user, raw, quota) {
+		var quotaErr *api.MediaQuotaError
+		if errors.As(err, &quotaErr) {
+			writeMediaError(c, http.StatusRequestEntityTooLarge, media.CodeQuotaExceeded,
+				s.mediaQuotaMessage(c, quotaErr.Used, quotaErr.Quota))
+			// Notify the admin (class D) when the quota is hit. A failed send never affects this upload's error response.
+			s.NotifyMediaAlert(ctx, user, quotaErr.Used, quotaErr.Quota)
 			return
 		}
-	}
-	saved, err := s.media.Save(ctx, bytes.NewReader(raw), media.SaveOptions{
-		Limit:     fileLimit,
-		Name:      name,
-		CreatedBy: store.Ptr(user.ID),
-	})
-	if err != nil {
-		status, code, msg := mediaErrorResponse(err)
-		s.logger.Info("media upload rejected", "user_id", user.ID, "code", code, "error", err)
-		writeMediaError(c, status, code, msg)
+		var se *api.ServiceError
+		if errors.As(err, &se) {
+			writeMediaError(c, se.Status, se.Code, se.Message)
+			return
+		}
+		s.logger.Error("media upload failed", "user_id", user.ID, "error", err)
+		writeMediaError(c, http.StatusInternalServerError, "media_internal_error", "could not store the file")
 		return
 	}
-	s.auditor.Record(ctx, store.AuditEntry{
-		UserID:     store.Ptr(user.ID),
-		Action:     store.ActionMediaUpload,
-		TargetType: "media",
-		Detail:     map[string]any{"sha256": saved.Sha256, "mime": saved.Mime, "bytes": saved.Bytes},
-	})
 	// The external identifier is the sha256: responses no longer carry an auto-increment id, and the url is built straight from the hash.
 	body := gin.H{
 		"sha256": saved.Sha256,
 		"mime":   saved.Mime,
 		"bytes":  saved.Bytes,
-		"url":    "/media/" + saved.Sha256,
+		"url":    saved.URL,
 	}
 	if deckID != 0 {
 		name, err := store.RegisterUploadedMediaName(ctx, s.db, deckID, saved.Sha256, saved.Mime)
@@ -248,37 +222,6 @@ func (s *Server) storeUpload(c *gin.Context, user *store.User, deckID uint64) {
 		body["name"] = name
 	}
 	c.JSON(http.StatusCreated, body)
-}
-
-// checkMediaQuota checks the per-user total quota before writing to disk: used + this addition > limit means refusal,
-// with the stable code media_quota_exceeded and localized copy naming the limit/usage; returns false.
-//
-// Used = media referenced by that user's notes ∪ that user's uploads nobody references yet, deduplicated and summed (see internal/store.UserMediaUsage).
-// If this file has the same sha256 as a blob already charged to that user, the addition is 0 (deduplication is not charged twice).
-func (s *Server) checkMediaQuota(c *gin.Context, user *store.User, raw []byte, quota int64) bool {
-	ctx := c.Request.Context()
-	usage, err := store.UserMediaUsage(ctx, s.db, user.ID)
-	if err != nil {
-		s.logger.Error("media quota usage lookup failed", "user_id", user.ID, "error", err)
-		writeMediaError(c, http.StatusInternalServerError, "media_internal_error", "could not store the file")
-		return false
-	}
-	sum := sha256.Sum256(raw)
-	sha := hex.EncodeToString(sum[:])
-	extra := int64(len(raw))
-	if usage.Sha256[sha] {
-		extra = 0
-	}
-	if usage.Bytes+extra <= quota {
-		return true
-	}
-	s.logger.Info("media upload rejected",
-		"user_id", user.ID, "code", media.CodeQuotaExceeded, "used", usage.Bytes, "quota", quota)
-	writeMediaError(c, http.StatusRequestEntityTooLarge, media.CodeQuotaExceeded,
-		s.mediaQuotaMessage(c, usage.Bytes, quota))
-	// Notify the admin (class D) when the quota is hit. A failed send never affects this upload's error response.
-	s.NotifyMediaAlert(ctx, user, usage.Bytes, quota)
-	return false
 }
 
 // mediaQuotaMessage assembles the localized copy naming the limit and usage (user-visible copy lives in the language packs).
