@@ -25,11 +25,13 @@ var (
 )
 
 // List status values: active is the default (excludes soft-deleted rows), deleted sees only soft-deleted rows,
-// all sees both. Stable English constants, so bare strings do not scatter across handlers.
+// all sees both, and suspended sees live notes with at least one undeleted card the viewer suspended.
+// Stable English constants, so bare strings do not scatter across handlers.
 const (
-	NoteStatusActive  = "active"
-	NoteStatusDeleted = "deleted"
-	NoteStatusAll     = "all"
+	NoteStatusActive    = "active"
+	NoteStatusDeleted   = "deleted"
+	NoteStatusAll       = "all"
+	NoteStatusSuspended = "suspended"
 )
 
 // DefaultNotePageSize is the per-page row count of the card list; the design only requires pagination to work, it is not user-configurable.
@@ -58,6 +60,9 @@ type NoteListOptions struct {
 	Tag string
 	// Status takes the constants above; an empty string equals NoteStatusActive.
 	Status string
+	// ViewerUserID is the user whose suspensions status=suspended matches. It is required for
+	// NoteStatusSuspended and ignored for every other status.
+	ViewerUserID uint64
 }
 
 // NormalizeNoteListOptions funnels the paging defaults and bounds into one place: Page below 1 becomes 1, above MaxNotePage
@@ -568,6 +573,12 @@ func (s *NoteStore) RestoreInTx(ctx context.Context, tx *gorm.DB, id uint64) err
 	return nil
 }
 
+// suspendedNoteExists matches live notes holding at least one undeleted card suspended by the
+// viewer. It states the same rule as SuspendedNoteIDs, the definition of a note's suspended
+// field: a note is suspended for a user when one of its undeleted cards has that user's
+// card_states.suspended_at set.
+const suspendedNoteExists = "EXISTS (SELECT 1 FROM cards c JOIN card_states cs ON cs.card_id = c.id WHERE c.note_id = notes.id AND c.deleted_at IS NULL AND cs.user_id = ? AND cs.suspended_at IS NOT NULL)"
+
 // List pages through a deck's notes by criteria, returning the rows of this page and the total number of matches.
 //
 // Query conventions: paging is always LIMIT/OFFSET; fuzzy matching uses LIKE on a column lowered in Go,
@@ -575,6 +586,9 @@ func (s *NoteStore) RestoreInTx(ctx context.Context, tx *gorm.DB, id uint64) err
 // (see whereNoteSearch), so front and back both hit; tags use a LIKE with quoted boundaries to match an array element exactly.
 func (s *NoteStore) List(ctx context.Context, opts NoteListOptions) ([]Note, int64, error) {
 	opts = NormalizeNoteListOptions(opts)
+	if opts.Status == NoteStatusSuspended && opts.ViewerUserID == 0 {
+		return nil, 0, nil
+	}
 	perPage := opts.PerPage
 	page := opts.Page
 	offset := (page - 1) * perPage
@@ -587,6 +601,8 @@ func (s *NoteStore) List(ctx context.Context, opts NoteListOptions) ([]Note, int
 			q = q.Unscoped().Where("notes.deleted_at IS NOT NULL")
 		case NoteStatusAll:
 			q = q.Unscoped()
+		case NoteStatusSuspended:
+			q = q.Where(suspendedNoteExists, opts.ViewerUserID)
 		default:
 			// By default GORM's soft-delete scope excludes rows whose deleted_at is not null.
 		}
