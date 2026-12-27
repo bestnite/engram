@@ -30,6 +30,81 @@ moves into a release milestone when it is scheduled.
 
 ---
 
+### M24 — API-key and MCP parity for study actions
+
+Feature requests collected on 2026-12-27: operations that exist for the web session or REST
+need API-key routes and MCP tools so an AI assistant can use them. Each task is independent,
+touches the shared transport registration files additively, and lands on its own branch.
+
+- [ ] **M24-1 Suspension and suspended-note filtering over MCP** — REST has per-user card and
+  note suspension (`PUT`/`DELETE /api/v1/cards/:id/suspension` and `/notes/:id/suspension`,
+  scope `review`), but MCP has only `bury_card`. `search_notes` accepts `status`, yet
+  `suspended` silently behaves like `active` and the tool schema does not name the accepted
+  values. Add MCP tools `set_card_suspended` and `set_note_suspended` (inputs `card_id` /
+  `note_id` plus boolean `suspended`, scope `review`) that call the existing
+  `API.SetCardSuspended` / `API.SetNoteSuspended`; make `status=suspended` return the
+  caller's live (non-deleted) notes with at least one suspended undeleted card under the same
+  definition as the `suspended` note field, on both REST note listing and MCP `search_notes`;
+  reject an unknown `status` with `400 invalid_request` instead of silently treating it as
+  `active`; and make the `search_notes` schema state the accepted values (`active` default,
+  `deleted`, `all`, `suspended`). *Acceptance:* REST and MCP tests cover the new tools
+  (per-user isolation, shared-deck reader allowed, scope refusal, audit rows, unknown card or
+  note), `status=suspended` matching only the caller's suspended notes, unknown status
+  rejection and schema enum/description; `go test ./internal/api/ ./internal/mcp/ ./internal/store/ -count=1`
+  and `go vet` on the touched packages pass.
+
+- [ ] **M24-2 Review undo over API and MCP** — `API.UndoReview` exists and the web review page
+  uses it, but there is no API-key route or MCP tool. Add `POST /api/v1/reviews/undo` (scope
+  `review`, JSON body `card_id` and `expected_version`) and MCP tool `undo_review` with the
+  same inputs, both calling `API.UndoReview` and returning its result shape. *Acceptance:* a
+  test submits a review, undoes it through REST and through MCP (each on its own card), and
+  asserts the review row is deleted, card state restored, a `review.undo` audit row written,
+  and the returned fields match; negative cases cover a missing scope, another account's
+  card, a second undo with no review (`409 conflict`) and a stale `expected_version`
+  (`409 version_conflict`, no deletion); both transports return equivalent results;
+  `go test ./internal/api/ ./internal/mcp/ -count=1` and `go vet` on the touched packages pass.
+
+- [ ] **M24-3 Daily study limits over API and MCP** — deck study settings are per user (owner
+  columns on `decks`, member rows in `deck_member_settings`), can be changed by any deck
+  member on the web settings page, but that page rejects API keys and `update_deck` only
+  changes owner metadata. Add `PATCH /api/v1/decks/:id/study-settings` and MCP tool
+  `update_deck_settings` (scope `review`, inputs `deck_id` and optional `new_per_day` /
+  `reviews_per_day`) backed by one new `internal/api` service method that validates
+  non-negative limits (0 means unlimited), resolves the caller's current settings, writes the
+  caller's own caps through `DeckStore.SetStudySettings` (omitted field unchanged), records the
+  `deck.caps_change` audit row with the API key id, and returns the caller's `DeckResponse`.
+  Reject a request naming neither field and negative values with `400 invalid_request`, and
+  refuse a non-member. *Acceptance:* REST and MCP tests show the owner and a shared-deck member
+  each changing their own limits without affecting the other, omitted fields kept, 0 as
+  unlimited, `list_decks` and the response reflecting the new values, audit detail, and
+  negative cases for missing scope, invalid numbers and non-members; the existing web settings
+  tests still pass; `go test ./internal/api/ ./internal/mcp/ ./internal/web/ -count=1` and
+  `go vet` on the touched packages pass.
+
+- [ ] **M24-4 Media upload over API and MCP** — audio and images can only be uploaded through
+  the session-only web routes or imported inside a deck package, so an API-key client cannot
+  add pronunciation audio or pictures to cards. Extract the media upload validation, quota
+  check, save and audit into one shared `internal/api` service used by both the web upload
+  routes and the new API entries (web behavior, error codes and admin quota alert stay
+  unchanged). Add `POST /api/v1/media` (scope `write`, multipart field `file`, returns the
+  existing `{sha256, mime, bytes, url}` shape), `POST /api/v1/media/uploads` (scope `write`,
+  issues a single-use 15-minute upload ticket), `PUT /api/v1/media/uploads/:token` (the ticket
+  is the credential, raw request body, mirrors the deck-package upload-ticket lifecycle:
+  hashed token in `action_tokens`, purpose `media_upload`, one-time consumption, re-checks
+  the user and issuing API key, enforces the media byte limit and quota, returns the same
+  metadata), and MCP tool `create_media_upload` (scope `write`, optional `filename`, returns
+  `{upload_url, method, expires_at, max_bytes}` with an absolute URL when `base_url` is set
+  and a site-relative path otherwise, like `create_import_upload`). A note field referencing
+  the returned sha through `/media/<sha>` or `[sound:<sha>]` must link the media to the note
+  under the existing note-write normalization. *Acceptance:* REST tests for direct upload
+  (success, scope refusal, missing file, too large, quota exceeded, audit with API key), ticket
+  issuance/upload/one-time reuse/expired or revoked key, MCP test for `create_media_upload` and
+  its returned URL, and a store or API test that a created note referencing the uploaded sha
+  renders/links it; existing web media tests pass; `go test ./internal/api/ ./internal/mcp/
+  ./internal/media/ ./internal/web/ -count=1` and `go vet` on the touched packages pass.
+
+---
+
 ### M19 — Repository review findings
 
 A domain-by-domain review of the whole repository is being run with a second model, one domain per
