@@ -21,5 +21,20 @@ export default defineConfig({
     setupFiles: ['src/tests/catalogs-setup.ts'],
     environment: 'happy-dom',
     include: ['src/tests/*.client.ts'],
+    // happy-dom 21 no longer gives an iframe a contentWindow unless iframe page loading is enabled, and a disabled
+    // stylesheet load now dispatches an error. The mounted card and edit frames rely on the contentWindow without
+    // loading a frame document, so enable iframe loading while disabling child-frame navigation, and treat disabled
+    // stylesheet loading as a successful link.
+    environmentOptions: {
+      happyDOM: {
+        settings: {
+          enableIframePageLoading: true,
+          handleDisabledFileLoadingAsSuccess: true,
+          navigation: {
+            disableChildFrameNavigation: true,
+          },
+        },
+      },
+    },
   },
 });
