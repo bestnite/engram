@@ -64,7 +64,7 @@ const DefaultPackageMaxConcurrentImports = 2
 // ResolvePackageMaxConcurrentImports resolves the concurrency cap: environment variable, then
 // settings table, then the default 2.
 func ResolvePackageMaxConcurrentImports(ctx context.Context, db *gorm.DB) int {
-	return int(resolvePackageInt64(ctx, db, SettingKeyPackageMaxConcurrentImports, EnvPackageMaxConcurrentImports, DefaultPackageMaxConcurrentImports))
+	return resolvePackageInt(ctx, db, SettingKeyPackageMaxConcurrentImports, EnvPackageMaxConcurrentImports, DefaultPackageMaxConcurrentImports)
 }
 
 // PackageImportLimits are the deployment caps applied to one package import.
@@ -107,29 +107,54 @@ func (l PackageImportLimits) effective() PackageImportLimits {
 func ResolvePackageLimits(ctx context.Context, db *gorm.DB) PackageImportLimits {
 	return PackageImportLimits{
 		MaxPackageBytes:  resolvePackageInt64(ctx, db, SettingKeyPackageMaxBytes, EnvPackageMaxBytes, defaultPackageMaxBytes),
-		MaxEntries:       int(resolvePackageInt64(ctx, db, SettingKeyPackageMaxEntries, EnvPackageMaxEntries, defaultPackageMaxEntries)),
+		MaxEntries:       resolvePackageInt(ctx, db, SettingKeyPackageMaxEntries, EnvPackageMaxEntries, defaultPackageMaxEntries),
 		MaxUnpackedBytes: resolvePackageInt64(ctx, db, SettingKeyPackageMaxUnpackedBytes, EnvPackageMaxUnpackedBytes, defaultPackageMaxUnpackedBytes),
 	}
 }
 
-// resolvePackageInt64 is the one resolution rule of a positive byte or count cap: a valid
-// positive environment value wins, then a valid positive settings value, then the default.
+// resolvePackageInt64 resolves a byte cap: a valid positive environment value wins, then a
+// valid positive settings value, then the default.
 func resolvePackageInt64(ctx context.Context, db *gorm.DB, key, env string, def int64) int64 {
+	return resolvePackageCap(ctx, db, key, env, parsePositiveInt64, def)
+}
+
+// resolvePackageInt resolves a count cap stored as int. A value outside int's range on this
+// platform is invalid like any other malformed value, so the conversion from int64 cannot
+// truncate the configured cap.
+func resolvePackageInt(ctx context.Context, db *gorm.DB, key, env string, def int) int {
+	return resolvePackageCap(ctx, db, key, env, parsePositiveInt, def)
+}
+
+// resolvePackageCap applies the one resolution rule of a positive byte or count cap: a valid
+// positive environment value wins, then a valid positive settings value, then the default.
+func resolvePackageCap[T any](ctx context.Context, db *gorm.DB, key, env string, parse func(string) (T, bool), def T) T {
 	if raw := strings.TrimSpace(os.Getenv(env)); raw != "" {
-		if n, err := strconv.ParseInt(raw, 10, 64); err == nil && n > 0 {
-			return n
+		if value, ok := parse(raw); ok {
+			return value
 		}
 	}
 	if db != nil {
 		if settings, err := LoadSettings(ctx, db); err == nil {
 			if raw, ok := settings[key]; ok {
-				if n, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64); err == nil && n > 0 {
-					return n
+				if value, ok := parse(strings.TrimSpace(raw)); ok {
+					return value
 				}
 			}
 		}
 	}
 	return def
+}
+
+// parsePositiveInt64 accepts a positive integer that fits in int64.
+func parsePositiveInt64(raw string) (int64, bool) {
+	n, err := strconv.ParseInt(raw, 10, 64)
+	return n, err == nil && n > 0
+}
+
+// parsePositiveInt accepts a positive integer that fits in int on this platform.
+func parsePositiveInt(raw string) (int, bool) {
+	n, err := strconv.Atoi(raw)
+	return n, err == nil && n > 0
 }
 
 // The length bounds for deck name and description live in deck.go alone (creation/rename and deck package import share one source).
