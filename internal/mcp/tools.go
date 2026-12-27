@@ -290,6 +290,12 @@ type buryCardIn struct {
 	CardID string `json:"card_id" jsonschema:"public id of the card to postpone to the next review day"`
 }
 
+// undoReviewIn is the input of undo_review. The rules match REST POST /reviews/undo.
+type undoReviewIn struct {
+	CardID          string `json:"card_id" jsonschema:"the public id of the card whose last review is undone"`
+	ExpectedVersion int    `json:"expected_version,omitempty" jsonschema:"card state version the caller read, usually the version returned right after submitting the grade"`
+}
+
 // setDeckPausedIn is the input of set_deck_paused.
 type setDeckPausedIn struct {
 	DeckID string `json:"deck_id" jsonschema:"public id of the deck to pause or resume"`
@@ -735,6 +741,14 @@ func (s *Server) addExtraNewCards(ctx context.Context, id Identity, in addExtraN
 // setDeckPaused pauses or resumes a deck for the caller: the same service method as REST `PUT /decks/:id/paused`.
 func (s *Server) buryCard(ctx context.Context, id Identity, in buryCardIn) (any, error) {
 	return s.api.BuryCard(ctx, id.User, in.CardID)
+}
+
+// undoReview undoes the caller's last grade of one card; it goes through the same service method as REST POST /reviews/undo.
+func (s *Server) undoReview(ctx context.Context, id Identity, in undoReviewIn) (any, error) {
+	return s.api.UndoReview(ctx, id.User, api.UndoReviewInput{
+		CardID:          in.CardID,
+		ExpectedVersion: in.ExpectedVersion,
+	})
 }
 
 func (s *Server) setDeckPaused(ctx context.Context, id Identity, in setDeckPausedIn) (any, error) {
