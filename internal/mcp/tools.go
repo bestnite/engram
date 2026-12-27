@@ -302,6 +302,13 @@ type setDeckPausedIn struct {
 	Paused bool   `json:"paused" jsonschema:"true pauses the deck for the caller, false resumes it"`
 }
 
+// updateDeckSettingsIn is the input of update_deck_settings; nil fields are omitted and keep the stored value, while 0 means unlimited.
+type updateDeckSettingsIn struct {
+	DeckID        string `json:"deck_id" jsonschema:"public id of the deck whose caller study settings to update"`
+	NewPerDay     *int   `json:"new_per_day,omitempty" jsonschema:"daily new-card limit for the caller; 0 means unlimited; omit to keep the current value"`
+	ReviewsPerDay *int   `json:"reviews_per_day,omitempty" jsonschema:"daily review limit for the caller; 0 means unlimited; omit to keep the current value"`
+}
+
 // ---- handlers ----
 
 func (s *Server) listDecks(ctx context.Context, id Identity, _ listDecksIn) (any, error) {
@@ -757,6 +764,18 @@ func (s *Server) setDeckPaused(ctx context.Context, id Identity, in setDeckPause
 		return nil, err
 	}
 	return s.api.SetDeckPaused(ctx, id.User, id.apiKeyID(), d.ID, in.Paused)
+}
+
+// updateDeckSettings changes the caller's own daily study limits on a deck: the same service method as REST `PATCH /decks/:id/study-settings`.
+func (s *Server) updateDeckSettings(ctx context.Context, id Identity, in updateDeckSettingsIn) (any, error) {
+	d, err := s.api.DeckByPublicID(ctx, in.DeckID)
+	if err != nil {
+		return nil, err
+	}
+	return s.api.UpdateDeckStudySettings(ctx, id.User, id.apiKeyID(), d.ID, api.DeckStudySettingsInput{
+		NewPerDay:     in.NewPerDay,
+		ReviewsPerDay: in.ReviewsPerDay,
+	})
 }
 
 // toImportRequest turns the MCP input arguments into the service layer's ImportRequest; shared by both tools.
