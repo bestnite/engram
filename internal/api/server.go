@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"git.nite07.com/nite/engram/internal/auth"
+	"git.nite07.com/nite/engram/internal/media"
 	"git.nite07.com/nite/engram/internal/store"
 	"git.nite07.com/nite/engram/internal/urlfetch"
 )
@@ -32,7 +33,10 @@ type Deps struct {
 	Auditor *auth.Auditor
 	// Now is an injectable clock; when zero, the system UTC time is used.
 	Now func() time.Time
-	// MediaRoot is the local root directory for media bytes, used when exporting/importing decks with inline media (may be empty).
+	// Media is the media store used by the upload entries. When empty and MediaRoot is non-empty, New constructs a
+	// store on MediaRoot, so callers that only pass MediaRoot keep working.
+	Media *media.Store
+	// MediaRoot is the local root directory for media bytes, used when exporting/importing decks with inline media and to build Media when Media is empty (may be empty).
 	MediaRoot string
 	// PackageFetcher downloads public HTTPS direct links of deck packages; when empty the production implementation in internal/urlfetch is used.
 	// It is explicitly injectable so tests can verify endpoint behavior with a controlled implementation instead of depending on the public internet.
@@ -63,6 +67,8 @@ type API struct {
 	auditor *auth.Auditor
 	now     func() time.Time
 	authn   *Authenticator
+	// media is the media store used by the direct upload service and ticket upload.
+	media *media.Store
 	// mediaRoot is used for inline media in deck packages; when empty no media is written to disk.
 	mediaRoot string
 	// fetcher downloads public HTTPS direct links of deck packages (internal/urlfetch).
@@ -138,6 +144,18 @@ func New(deps Deps) (*API, error) {
 	if fetcher == nil {
 		fetcher = urlfetch.New(urlfetch.DefaultLimits())
 	}
+	mediaRoot := deps.MediaRoot
+	mediaStore := deps.Media
+	if mediaStore == nil && strings.TrimSpace(mediaRoot) != "" {
+		var err error
+		mediaStore, err = media.New(mediaRoot, deps.DB)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if mediaRoot == "" && mediaStore != nil {
+		mediaRoot = mediaStore.Root()
+	}
 	return &API{
 		db:        deps.DB,
 		logger:    logger,
@@ -153,7 +171,8 @@ func New(deps Deps) (*API, error) {
 		auditor:   deps.Auditor,
 		now:       now,
 		authn:     authn,
-		mediaRoot: deps.MediaRoot,
+		media:     mediaStore,
+		mediaRoot: mediaRoot,
 		fetcher:   fetcher,
 		importURL: NewRateLimiter(importURLRateLimit, importURLRateWindow, now),
 		// One gate per server process: every import entry of this process shares the same slots.
@@ -172,6 +191,9 @@ func (a *API) Register(r gin.IRouter) {
 
 	v1.GET("/decks", a.authn.RequireScope(store.ScopeRead), a.listDecks)
 	v1.GET("/media", a.authn.RequireScope(store.ScopeRead), a.listMedia)
+	v1.POST("/media", a.authn.RequireScope(store.ScopeWrite), a.handleUploadMedia)
+	// Issue a one-time media upload ticket: issuance needs write scope, the upload itself carries the ticket as its credential.
+	v1.POST("/media/uploads", a.authn.RequireScope(store.ScopeWrite), a.handleCreateMediaUpload)
 	v1.POST("/decks", a.authn.RequireScope(store.ScopeWrite), a.createDeck)
 	// Bulk deck action (currently delete) over a set of decks; owner-only per row, dry_run counts without writing.
 	v1.POST("/decks/bulk", a.authn.RequireScope(store.ScopeWrite), a.bulkDeleteDecks)
@@ -230,6 +252,7 @@ func (a *API) Register(r gin.IRouter) {
 	// Upload the package with a ticket: it does not sit behind the v1 group's auth middleware, the ticket in the path is itself the credential (auth happened at issuance).
 	// The request does not depend on cookies, so it has no CSRF surface either.
 	r.PUT(importUploadPathPrefix+":token", a.handleImportUpload)
+	r.PUT(mediaUploadPathPrefix+":token", a.handleMediaUpload)
 	r.GET(exportDownloadPath+":token", a.handleExportDownload)
 	v1.GET("/keys", a.authn.RequireScope(store.ScopeKeys), a.listKeys)
 	v1.POST("/keys", a.authn.RequireScope(store.ScopeKeys), a.createKey)

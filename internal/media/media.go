@@ -96,7 +96,7 @@ const (
 // ResolveUserQuotaBytes resolves the effective per-user total media quota (bytes): environment variable > settings table > 0.
 // 0 (including unconfigured) means unlimited — defaulting to off is deliberate: it does not pick a number on the administrator's behalf that nobody agreed to.
 //
-// The upload path (checkMediaQuota in internal/web) and the deck-package import path (MediaQuotaBytes in
+// The upload path (UploadMedia in internal/api) and the deck-package import path (MediaQuotaBytes in
 // store.ImportPackage) both take the value from here, so "newly added media bytes count against the importer's quota" is consistent across all entry points.
 func ResolveUserQuotaBytes(ctx context.Context, db *gorm.DB) int64 {
 	if raw := strings.TrimSpace(os.Getenv(EnvMediaUserQuotaBytes)); raw != "" {

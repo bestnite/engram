@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"git.nite07.com/nite/engram/internal/media"
 	"git.nite07.com/nite/engram/internal/store"
 )
 
@@ -78,6 +79,14 @@ const (
 	// CodeImportUploadInvalid means the upload ticket does not exist, has expired, was already used, or the account / API key that issued it
 	// is no longer valid. The reasons collapse into one code: the remedy is the same (request a new ticket), and it does not reveal the reason to whoever holds the URL.
 	CodeImportUploadInvalid = "deck_import_upload_invalid"
+	// CodeMediaUploadInvalid is the same single invalid-ticket code for media upload tickets issued by POST /media/uploads.
+	CodeMediaUploadInvalid = "media_upload_invalid"
+	// CodeMediaMissingFile means POST /api/v1/media carried no multipart file part named file.
+	CodeMediaMissingFile = "media_missing_file"
+	// CodeMediaReadFailed means the uploaded media bytes could not be read from the request body.
+	CodeMediaReadFailed = "media_read_failed"
+	// CodeMediaInternalError means the upload validation passed but the storage layer failed to save the file.
+	CodeMediaInternalError = "media_internal_error"
 	// CodeDeckImportBusy means every package-import slot is taken: package_max_concurrent_imports
 	// imports already run in this server process. The request is refused before its body is read,
 	// so nothing is spooled to a temporary file.
@@ -127,6 +136,13 @@ var errorMessages = map[string]string{
 	// Stable codes for upload-ticket import (PUT /decks/import-uploads/:token).
 	CodeImportUploadInvalid: "The upload URL is invalid, expired or already used; request a new one.",
 
+	// Stable codes for direct media upload and the media upload ticket.
+	CodeMediaUploadInvalid: mediaUploadInvalidMessage,
+	CodeMediaMissingFile:   mediaMissingFileMessage,
+	CodeMediaReadFailed:    mediaReadFailedMessage,
+	media.CodeTooLarge:     mediaTooLargeMessage,
+	CodeMediaInternalError: mediaInternalErrorMessage,
+
 	// Stable code for a package import refused because every import slot is taken.
 	CodeDeckImportBusy: "Too many package imports are already running. Try again when one finishes.",
 
@@ -140,7 +156,7 @@ var errorMessages = map[string]string{
 	store.CodePackageUnknownKind:     "The package contains a note type this instance does not know.",
 	store.CodePackageFormatObsolete:  "This package uses a format this release cannot read. Import it with an older engram release and export it again.",
 	store.CodePackageDeckMetaInvalid: "The deck name or description in the package is invalid.",
-	store.CodePackageQuotaExceeded:   "The imported media would exceed your media quota.",
+	store.CodePackageQuotaExceeded:   "The media would exceed your media quota.",
 	store.CodePackageMediaForbidden:  "The package references media you cannot read.",
 	store.CodePresetSelectionInvalid: "invalid preset selection",
 

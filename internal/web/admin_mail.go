@@ -13,7 +13,8 @@ import (
 // Two of the three trigger points named by the class-D plan exist in this repository:
 //   - Job failure: fail in internal/jobs/jobs.go (the Runner calls back into this file's
 //     NotifyJobFailed via the OnFailure hook, wired up in cmd/engram/main.go);
-//   - Media quota: checkMediaQuota in internal/web/media.go (when a user upload is blocked by the quota).
+//   - Media quota: the shared upload service (API.UploadMedia in internal/api) refuses with
+//     MediaQuotaError, and the web upload route in internal/web/media.go notifies admins.
 //
 // The three hard constraints match class A/B mail and are implemented one by one:
 //   - Never send mail synchronously on the request path: always enqueue via mail.Mailer.Send → Outbox.Enqueue;
@@ -63,8 +64,8 @@ func (s *Server) NotifyJobFailed(ctx context.Context, job store.Job, reason stri
 }
 
 // NotifyMediaAlert notifies admins when a user's media quota is triggered (class D, media_disk_alert); used/quota are
-// byte counts, shown human-readable. Called by checkMediaQuota after writing the 413; deliberately returns no error so
-// it can never affect the upload's error response.
+// byte counts, shown human-readable. Called by the web upload route after writing the quota 413;
+// deliberately returns no error so it can never affect the upload's error response.
 func (s *Server) NotifyMediaAlert(ctx context.Context, u *store.User, used, quota int64) {
 	if u == nil {
 		return

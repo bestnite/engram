@@ -61,6 +61,7 @@ func newTestEnvWithDB(t *testing.T, db *gorm.DB, readLimit, writeLimit int) *tes
 		Cards:      store.NewCardStore(db),
 		Auditor:    auditor,
 		Now:        func() time.Time { return now },
+		MediaRoot:  t.TempDir(),
 		ReadLimit:  readLimit,
 		WriteLimit: writeLimit,
 	})
