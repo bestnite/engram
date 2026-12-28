@@ -39,6 +39,9 @@ builds:
     # (the latter has its prefix stripped by goreleaser, which would make `engram version` differ between the two build paths).
     ldflags:
       - -s -w -X main.version={{ .Tag }}
+    # Eight release targets: Linux on x86-64, ARM64, 32-bit ARM (GOARM=7) and 386; macOS on Intel and Apple Silicon;
+    # Windows on x86-64 and ARM64. Every target here must have a matching adapter in release.yml's matrix, otherwise
+    # its archive would contain the main program without the optimizer next to it.
     goos:
       - linux
       - darwin
@@ -46,13 +49,21 @@ builds:
     goarch:
       - amd64
       - arm64
-    # windows/arm64 is not released: the adapter has no trustworthy build path for that target (release.yml compiles only amd64
-    # natively on the windows runner), so releasing it would produce an archive "with the main program but without the adapter".
+      - arm
+      - "386"
+    goarm:
+      - "7"
+    # The GoReleaser build matrix is every goos x goarch combination, so the combinations outside the eight release
+    # targets are removed explicitly: 32-bit ARM and 386 are Linux-only.
     ignore:
-      - goos: windows
-        goarch: arm64
       - goos: darwin
-        goarch: amd64
+        goarch: arm
+      - goos: darwin
+        goarch: "386"
+      - goos: windows
+        goarch: arm
+      - goos: windows
+        goarch: "386"
 
 archives:
   - id: default
@@ -74,6 +85,9 @@ archives:
       # strip_parent is the key: source paths are laid out by platform directory (<os>/<arch>/optimizer[.exe]), and without this option
       # the archive would keep the intermediate tools/optimizer/dist/<os>/<arch>/ directories, so after unpacking the adapter would not be
       # next to the binary; strip_parent takes only the base name, and windows' .exe comes along in the file name itself.
+      # The source directory uses the Go architecture name (arm, not armv7); the default archive name template appends the ARM
+      # version, so the Linux ARMv7 archive is named engram_<version>_linux_armv7.tar.gz while its adapter comes from
+      # tools/optimizer/dist/linux/arm/optimizer.
       - src: tools/optimizer/dist/{{ .Os }}/{{ .Arch }}/optimizer{{ if eq .Os "windows" }}.exe{{ end }}
         strip_parent: true
 

@@ -812,7 +812,8 @@ func Apply(ctx context.Context, db *gorm.DB, migrations []Migration) (int, error
 
 // migrationLockKey is the key of the PostgreSQL transaction-level advisory lock that serialises migration
 // steps across processes; any fixed value that does not collide with the admin gate.
-const migrationLockKey = 7_301_942_119
+// The explicit int64 type keeps the constant representable as a query argument when the binary is built for a 32-bit target.
+const migrationLockKey int64 = 7_301_942_119
 
 // lockMigrationStep takes the migration lock for the current transaction, so the version re-read, the step's
 // Up and the version write cannot interleave with another process running the same step.

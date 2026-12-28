@@ -98,13 +98,21 @@ jobs:
 
       # Platform-specific code is only exposed by cross-compiling: the runner is Linux, so internal/jobs' process_windows.go
       # does not even take part in a native build and a mistake there stays green (M0-14). vet type-checks test files too,
-      # so whether a unix-only test file leaks onto other platforms is caught here as well.
-      - name: Cross-compile and vet for Windows
+      # so whether a unix-only test file leaks onto other platforms is caught here as well. Keep this list identical to the
+      # release targets in .goreleaser.yaml so a target that no longer compiles fails here instead of at tag time.
+      - name: Cross-compile and vet release targets
         run: |
           set -euo pipefail
-          for arch in amd64 arm64; do
-            GOOS=windows GOARCH="$arch" CGO_ENABLED=0 go build -o /dev/null ./cmd/engram
-            GOOS=windows GOARCH="$arch" go vet ./...
+          for target in linux/amd64 linux/arm64 linux/arm linux/386 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            if [ "$goos/$goarch" = "linux/arm" ]; then
+              export GOARM=7
+            else
+              unset GOARM
+            fi
+            GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 go build -o /dev/null ./cmd/engram
+            GOOS="$goos" GOARCH="$goarch" go vet ./...
           done
 
       # Language pack completeness: the zh/en keys must correspond one to one, and a single missing one fails the job.

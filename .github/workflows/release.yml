@@ -35,42 +35,84 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The adapter is a Rust artifact, not a Go build artifact, so GoReleaser cannot build it; it is therefore compiled on each target platform first.
-  # Linux targets use static musl linking (see the Build step below and the runtime stage of Dockerfile.release): the release images are based on
-  # alpine (musl), which glibc dynamic artifacts cannot enter; the archives must also run directly on musl hosts. It is still a native build per target
-  # architecture (runner architecture matches artifact architecture), except that Linux runners install an extra musl target and self-link with rust-lld,
-  # so no C cross toolchain is needed. macOS/windows keep native builds, so windows/arm64 has no artifact and
-  # .goreleaser.yaml excludes that target as well.
+  # The adapter is a Rust artifact, not a Go build artifact, so GoReleaser cannot build it; it is therefore compiled for
+  # each release target before GoReleaser runs. Linux targets (including 32-bit ARMv7 and 386) are static musl binaries:
+  # the release images are based on alpine (musl), which glibc dynamic artifacts cannot enter, and the archives must also
+  # run directly on musl hosts. Linux runners install the musl target and self-link with rust-lld, so no C cross toolchain
+  # is needed. The x86-64 runner cross-compiles armv7 and 386 because GitHub hosts no runner for those architectures;
+  # macOS and Windows build natively on runners matching each target architecture.
   optimizer:
-    name: optimizer (${{ matrix.goos }}/${{ matrix.goarch }})
+    name: optimizer (${{ matrix.label }})
     runs-on: ${{ matrix.runner }}
 
     strategy:
       fail-fast: false
       matrix:
         include:
-          # A non-empty rust_target = this target produces a static musl binary (Linux only). macOS/windows leave it empty and build natively.
-          # macOS must stay on an Apple-silicon image: macos-14 was retired on 2026-11-02 and jobs that ask for it are cancelled at queue time.
-          - runner: ubuntu-latest
+          # A non-empty rust_target = this target produces a static musl binary (Linux only). macOS and Windows leave it
+          # empty and build natively on a runner of the target architecture. The release matrix in .goreleaser.yaml must
+          # stay identical to this list: a missing adapter would publish an archive without the optimizer binary.
+          - label: linux/amd64
+            runner: ubuntu-latest
             goos: linux
             goarch: amd64
             ext: ""
             rust_target: x86_64-unknown-linux-musl
-          - runner: ubuntu-24.04-arm
+            cross: false
+          - label: linux/arm64
+            runner: ubuntu-24.04-arm
             goos: linux
             goarch: arm64
             ext: ""
             rust_target: aarch64-unknown-linux-musl
-          - runner: macos-15
+            cross: false
+          # No GitHub-hosted armv7 runner exists, so this Linux target is cross-compiled on x86-64. The adapter directory
+          # is dist/linux/arm because GoReleaser's .Arch template value is the Go architecture name, while the Go build
+          # itself uses GOARCH=arm with GOARM=7 (set in .goreleaser.yaml).
+          - label: linux/armv7
+            runner: ubuntu-latest
+            goos: linux
+            goarch: arm
+            ext: ""
+            rust_target: armv7-unknown-linux-musleabihf
+            cross: true
+          - label: linux/386
+            runner: ubuntu-latest
+            goos: linux
+            goarch: "386"
+            ext: ""
+            rust_target: i686-unknown-linux-musl
+            cross: true
+          # macOS arm64 must stay on an Apple-silicon image: macos-14 was retired on 2026-11-02 and jobs that ask for it
+          # are cancelled at queue time. Intel macOS uses the x64 macos-15-intel image.
+          - label: darwin/amd64
+            runner: macos-15-intel
+            goos: darwin
+            goarch: amd64
+            ext: ""
+            rust_target: ""
+            cross: false
+          - label: darwin/arm64
+            runner: macos-15
             goos: darwin
             goarch: arm64
             ext: ""
             rust_target: ""
-          - runner: windows-latest
+            cross: false
+          - label: windows/amd64
+            runner: windows-latest
             goos: windows
             goarch: amd64
             ext: .exe
             rust_target: ""
+            cross: false
+          - label: windows/arm64
+            runner: windows-11-arm
+            goos: windows
+            goarch: arm64
+            ext: .exe
+            rust_target: ""
+            cross: false
 
     steps:
       - name: Check out
@@ -95,8 +137,14 @@ jobs:
             # With musl + crt-static, file reports "static-pie linked" or "statically linked".
             file "$bin" | grep -Eq 'statically linked|static-pie linked' \
               || { echo "error: $bin is not statically linked" >&2; exit 1; }
-            # Self-proof at build time: the artifact must be able to start on the Linux build machine (same intent as the --version check at Dockerfile build time).
-            "$bin" --version
+            # Self-proof at build time: a native artifact must start on the build machine (same intent as the --version check at
+            # Dockerfile build time). Cross-compiled armv7/386 artifacts cannot execute on the x86-64 runner, so only their
+            # static-linking assertion applies here; cargo build already proved the target code compiles.
+            if [ "${{ matrix.cross }}" = "true" ]; then
+              echo "cross-compiled ${{ matrix.label }} adapter; execution check skipped on the build host"
+            else
+              "$bin" --version
+            fi
           else
             cargo build --release --manifest-path tools/optimizer/Cargo.toml
             bin="tools/optimizer/target/release/optimizer${{ matrix.ext }}"

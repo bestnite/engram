@@ -23,7 +23,8 @@ var ErrAdminExists = errors.New("store: an active administrator already exists")
 var ErrLastAdmin = errors.New("store: the operation would leave no active administrator")
 
 // adminGateLockKey is the key of the PostgreSQL transaction-level advisory lock; any fixed value, used only by this gate.
-const adminGateLockKey = 7_301_942_118
+// The explicit int64 type keeps the constant representable as a query argument when the binary is built for a 32-bit target.
+const adminGateLockKey int64 = 7_301_942_118
 
 // WithAdminGate runs fn in a transaction that is mutually exclusive with other gate transactions and passes it the active admin count read inside the transaction.
 //
