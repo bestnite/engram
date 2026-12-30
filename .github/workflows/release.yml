@@ -39,8 +39,9 @@ jobs:
   # each release target before GoReleaser runs. Linux targets (including 32-bit ARMv7 and 386) are static musl binaries:
   # the release images are based on alpine (musl), which glibc dynamic artifacts cannot enter, and the archives must also
   # run directly on musl hosts. Linux runners install the musl target and self-link with rust-lld, so no C cross toolchain
-  # is needed. The x86-64 runner cross-compiles armv7 and 386 because GitHub hosts no runner for those architectures;
-  # macOS and Windows build natively on runners matching each target architecture.
+  # is needed. The x86-64 runner cross-compiles armv7 and 386 because GitHub hosts no runner for those architectures.
+  # Windows builds natively on runners matching each target architecture. macOS is excluded on purpose (see the comment
+  # in .goreleaser.yaml): it is re-added once the optimizer can be cross-compiled without a macOS runner.
   optimizer:
     name: optimizer (${{ matrix.label }})
     runs-on: ${{ matrix.runner }}
@@ -49,9 +50,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # A non-empty rust_target = this target produces a static musl binary (Linux only). macOS and Windows leave it
-          # empty and build natively on a runner of the target architecture. The release matrix in .goreleaser.yaml must
-          # stay identical to this list: a missing adapter would publish an archive without the optimizer binary.
+          # A non-empty rust_target = this target produces a static musl binary (Linux only). Windows leaves it empty and
+          # builds natively on a runner of the target architecture. The release matrix in .goreleaser.yaml must stay
+          # identical to this list: a missing adapter would publish an archive without the optimizer binary.
           - label: linux/amd64
             runner: ubuntu-latest
             goos: linux
@@ -83,22 +84,6 @@ jobs:
             ext: ""
             rust_target: i686-unknown-linux-musl
             cross: true
-          # macOS arm64 must stay on an Apple-silicon image: macos-14 was retired on 2026-11-02 and jobs that ask for it
-          # are cancelled at queue time. Intel macOS uses the x64 macos-15-intel image.
-          - label: darwin/amd64
-            runner: macos-15-intel
-            goos: darwin
-            goarch: amd64
-            ext: ""
-            rust_target: ""
-            cross: false
-          - label: darwin/arm64
-            runner: macos-15
-            goos: darwin
-            goarch: arm64
-            ext: ""
-            rust_target: ""
-            cross: false
           - label: windows/amd64
             runner: windows-latest
             goos: windows

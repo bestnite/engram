@@ -39,12 +39,14 @@ builds:
     # (the latter has its prefix stripped by goreleaser, which would make `engram version` differ between the two build paths).
     ldflags:
       - -s -w -X main.version={{ .Tag }}
-    # Eight release targets: Linux on x86-64, ARM64, 32-bit ARM (GOARM=7) and 386; macOS on Intel and Apple Silicon;
-    # Windows on x86-64 and ARM64. Every target here must have a matching adapter in release.yml's matrix, otherwise
-    # its archive would contain the main program without the optimizer next to it.
+    # Six release targets: Linux on x86-64, ARM64, 32-bit ARM (GOARM=7) and 386; Windows on x86-64 and ARM64.
+    # Every target here must have a matching adapter in release.yml's matrix, otherwise its archive would contain the
+    # main program without the optimizer next to it. macOS is excluded on purpose: the Rust optimizer adapter has to be
+    # built with Apple's toolchain on a macOS runner, and GitHub-hosted macOS runners are capacity-constrained. Once the
+    # optimizer is available as a pure Go implementation, macOS can be cross-compiled like the other targets and added
+    # back here and in release.yml together.
     goos:
       - linux
-      - darwin
       - windows
     goarch:
       - amd64
@@ -53,13 +55,9 @@ builds:
       - "386"
     goarm:
       - "7"
-    # The GoReleaser build matrix is every goos x goarch combination, so the combinations outside the eight release
+    # The GoReleaser build matrix is every goos x goarch combination, so the combinations outside the six release
     # targets are removed explicitly: 32-bit ARM and 386 are Linux-only.
     ignore:
-      - goos: darwin
-        goarch: arm
-      - goos: darwin
-        goarch: "386"
       - goos: windows
         goarch: arm
       - goos: windows
