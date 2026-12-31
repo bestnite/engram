@@ -1,5 +1,5 @@
 import { hasMathDelimiters } from '../lib/mathjax/face-math';
-import { enhanceShortcodes, playShortcodeSequence, setShortcodeTranslator } from '../lib/shortcodes';
+import { enhanceShortcodes, playShortcodeSequence, setShortcodeTranslator, stopShortcodePlayback } from '../lib/shortcodes';
 import { installImageOcclusion } from './image-occlusion';
 import { preloadMathJax, readMathJaxURL, typesetCard } from './mathjax';
 import type { AVTag } from '../lib/api/types';
@@ -44,6 +44,12 @@ export interface ShowMessage {
   side: string;
   mediaBase: string;
   autoplay: boolean;
+  /**
+   * Whether the face's autoplay waits for the parent's `autoplay` release instead of starting when the face is shown.
+   * A page that shows two faces at once holds the second one, so the two frames do not play over each other. False when
+   * the parent sent none.
+   */
+  holdAutoplay: boolean;
   /** The audio and TTS tags the face's play markers address, with the side each was extracted from. */
   avTags: AVTag[];
   /**
@@ -121,7 +127,8 @@ function parseShow(data: Record<string, unknown>): ShowMessage | null {
   const labels = parseLabels(data.labels);
   const seq = typeof data.seq === 'number' && Number.isFinite(data.seq) ? data.seq : 0;
   const focus = typeof data.focus === 'boolean' ? data.focus : true;
-  return { type: 'show', html, css, bodyClass, side, mediaBase, autoplay, avTags, labels, ordinal, seq, focus };
+  const holdAutoplay = data.holdAutoplay === true;
+  return { type: 'show', html, css, bodyClass, side, mediaBase, autoplay, holdAutoplay, avTags, labels, ordinal, seq, focus };
 }
 
 /** Fills the `{name}` placeholders of one catalog entry; the frame has no plural rules to apply. */
@@ -163,6 +170,12 @@ export function createRuntime(options: FrameRuntimeOptions = {}): FrameRuntime {
   let side = 'question';
   /** Every playable element of the current face, in document order. */
   let sources: HTMLElement[] = [];
+  /** The parent's number for the latest show; an `autoplay` release for any other show is stale. */
+  let currentSeq = 0;
+  /** True while the latest face's autoplay waits for the parent's release. */
+  let autoplayHeld = false;
+  /** True once the latest face is rendered and its play markers are controls, so its tags can start. */
+  let faceReady = false;
 
   function post(message: Record<string, unknown>): void {
     parent?.postMessage(message, '*');
@@ -289,7 +302,13 @@ export function createRuntime(options: FrameRuntimeOptions = {}): FrameRuntime {
   }
 
   async function show(message: ShowMessage): Promise<void> {
+    // The previous face's sequence must not run on into the new face: its remaining tags would start from elements that
+    // have left the document, over the new face or over the other frame of a two-face page.
+    stopShortcodePlayback();
+    currentSeq = message.seq;
+    faceReady = false;
     autoplay = message.autoplay;
+    autoplayHeld = message.autoplay && message.holdAutoplay;
     setShortcodeTranslator((key, params) => formatLabel(message.labels[key] ?? key, params));
 
     side = message.side;
@@ -321,9 +340,29 @@ export function createRuntime(options: FrameRuntimeOptions = {}): FrameRuntime {
     enhanceShortcodes([nextRoot]);
     if (message.side === 'question' && message.focus) focusAnswer(nextRoot);
     win.onShownHook?.();
-    // Autoplay follows the deck setting and starts only the tags this face adds: on the answer side the question's
-    // tags, carried in by {{FrontSide}}, are already markers with side q and are not replayed.
-    if (autoplay) playSide(sideCode);
+    // A newer show replaced this face while it was rendering; that show owns the autoplay now.
+    if (message.seq !== currentSeq) return;
+    faceReady = true;
+    if (!autoplay) {
+      // Nothing will play, so a parent waiting for this face to finish can go on at once.
+      reportAutoplayed(message.seq);
+      return;
+    }
+    if (!autoplayHeld) startAutoplay();
+  }
+
+  /**
+   * Starts the current face's own tags. Autoplay follows the deck setting and starts only the tags this face adds: on the
+   * answer side the question's tags, carried in by {{FrontSide}}, are already markers with side q and are not replayed.
+   */
+  function startAutoplay(): void {
+    const seq = currentSeq;
+    playSide(side === 'answer' ? 'a' : 'q', () => reportAutoplayed(seq));
+  }
+
+  /** Tells the parent that the autoplay of show `seq` has finished, so a face held behind it may start. */
+  function reportAutoplayed(seq: number): void {
+    post({ type: 'autoplayed', seq });
   }
 
   /** Elements of one marker side, in document order. */
@@ -331,12 +370,16 @@ export function createRuntime(options: FrameRuntimeOptions = {}): FrameRuntime {
     return sources.filter((source) => source.dataset.avSide === markerSide);
   }
 
-  /** Starts every tag of one side: audio and speech run one after another, videos start at their own place. */
-  function playSide(markerSide: string): void {
+  /**
+   * Starts every tag of one side: audio and speech run one after another, videos start at their own place. `onDone` runs
+   * when the audio and speech have finished, at once when the side has none; videos play on their own and are not waited for.
+   */
+  function playSide(markerSide: string, onDone: () => void): void {
     const elements = sideSources(markerSide);
     const videos = elements.filter((element) => element.tagName.toLowerCase() === 'video');
     const controls = elements.filter((element) => element.tagName.toLowerCase() !== 'video');
-    if (controls.length > 0) playShortcodeSequence(controls);
+    if (controls.length > 0) playShortcodeSequence(controls, onDone);
+    else onDone();
     for (const video of videos) {
       const element = video as HTMLVideoElement;
       try {
@@ -410,6 +453,13 @@ export function createRuntime(options: FrameRuntimeOptions = {}): FrameRuntime {
       case 'replay':
         // Replay restarts the face's tags in their own order.
         replayAll();
+        return;
+      case 'autoplay':
+        // The parent releases a held face. A release for an older show, or for a face that was not held, starts nothing:
+        // the face it was meant for is gone, or it is already playing. A face still rendering starts when it is ready.
+        if (data.seq !== currentSeq || !autoplayHeld) return;
+        autoplayHeld = false;
+        if (faceReady) startAutoplay();
         return;
       default:
         return;
