@@ -334,6 +334,52 @@ describe('unified note editor — create mode', () => {
     expect(target.querySelector('[data-testid="note-preview-result"]')).toBeTruthy();
   });
 
+  it('holds the back preview autoplay until the front preview reports its own autoplay finished', async () => {
+    vi.spyOn(apiClient, 'previewNote').mockResolvedValue({
+      cards: [
+        {
+          template: 'Card 1',
+          cloze_ordinal: 0,
+          front: { ...face('<p>[anki:play:q:0]</p>'), autoplay: true },
+          back: { ...face('<p>[anki:play:a:0]</p>', { side: 'back' }), autoplay: true },
+        },
+      ],
+    });
+
+    mountEditor({ id: '5' });
+    await flush();
+    setField(FRONT, 'Q');
+    await flush();
+    await vi.advanceTimersByTimeAsync(500);
+    await flush();
+
+    const [frontShow, backShow] = await shownFaces(target);
+    expect(frontShow).toMatchObject({ side: 'question', autoplay: true, holdAutoplay: false });
+    expect(backShow).toMatchObject({ side: 'answer', autoplay: true, holdAutoplay: true });
+
+    const [frontFrame, backFrame] = Array.from(target.querySelectorAll<HTMLIFrameElement>('iframe[data-card-frame]'));
+    const releases = () =>
+      (backFrame!.contentWindow!.postMessage as unknown as { mock: { calls: unknown[][] } }).mock.calls
+        .map((call) => call[0] as { type?: string })
+        .filter((message) => message.type === 'autoplay');
+
+    // A report from the back frame itself, or for a show the front no longer displays, releases nothing.
+    window.dispatchEvent(
+      new MessageEvent('message', { data: { type: 'autoplayed', seq: backShow!.seq }, source: backFrame!.contentWindow }),
+    );
+    window.dispatchEvent(
+      new MessageEvent('message', { data: { type: 'autoplayed', seq: -1 }, source: frontFrame!.contentWindow }),
+    );
+    await flush();
+    expect(releases()).toEqual([]);
+
+    window.dispatchEvent(
+      new MessageEvent('message', { data: { type: 'autoplayed', seq: frontShow!.seq }, source: frontFrame!.contentWindow }),
+    );
+    await flush();
+    expect(releases()).toEqual([{ type: 'autoplay', seq: backShow!.seq }]);
+  });
+
   it('writes the note type CSS and the server body class into the preview frame document', async () => {
     const noteCSS = '.card { color: rgb(1, 2, 3); }';
     vi.spyOn(apiClient, 'previewNote').mockResolvedValue({

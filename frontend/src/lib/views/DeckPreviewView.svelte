@@ -60,6 +60,13 @@
 
   const pageOf = (index: number) => Math.floor(index / perPage) + 1;
   const card = $derived(pages[pageOf(position)]?.[position % perPage] ?? null);
+  // The two faces are separate frames, so each would start its own audio the moment it is shown and both would play at
+  // once. The back face's autoplay is held until the front's has finished. The token is a new object every time the
+  // cursor lands on a card, including a card visited before, so a report from an earlier visit never releases this one.
+  // Raw state: a deep $state would store a proxy of the token, and the identity check below would never match.
+  const cardVisit = $derived({ card });
+  let frontAutoplayedFor = $state.raw<{ card: DeckPreviewCard | null } | null>(null);
+  const holdBackAutoplay = $derived(frontAutoplayedFor !== cardVisit);
   const atStart = $derived(position <= 0);
   const atEnd = $derived(total === 0 || position >= total - 1);
   // The card number field shows the draft while the reader types and the cursor otherwise.
@@ -321,6 +328,7 @@
             side="question"
             mediaBase={card.front.media_base}
             autoplay={card.front.autoplay ?? false}
+            onautoplayed={() => (frontAutoplayedFor = cardVisit)}
             avTags={card.front.av_tags ?? []}
             ordinal={card.ordinal}
             title={$t('deck.preview.side.front')}
@@ -337,6 +345,7 @@
             side="answer"
             mediaBase={card.back.media_base}
             autoplay={card.back.autoplay ?? false}
+            holdAutoplay={holdBackAutoplay}
             avTags={card.back.av_tags ?? []}
             ordinal={card.ordinal}
             title={$t('deck.preview.side.back')}

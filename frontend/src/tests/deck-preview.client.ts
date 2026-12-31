@@ -310,4 +310,93 @@ describe('deck preview page', () => {
     expect(shownPosition()).toBe('1');
     expect(spy).toHaveBeenCalledTimes(2);
   });
+
+  describe('autoplay of the two faces', () => {
+    /** The front and back frames of the current card, in page order. */
+    function frames(): { front: Window; back: Window } {
+      const [front, back] = Array.from(target.querySelectorAll<HTMLIFrameElement>('iframe[data-card-frame]'));
+      return { front: front!.contentWindow!, back: back!.contentWindow! };
+    }
+
+    function sent(win: Window, type: string): Array<Record<string, unknown>> {
+      return ((win.postMessage as unknown as { mock: { calls: unknown[][] } }).mock.calls ?? [])
+        .map((call) => call[0] as Record<string, unknown>)
+        .filter((message) => message.type === type);
+    }
+
+    function lastShow(win: Window): Record<string, unknown> | undefined {
+      return sent(win, 'show').at(-1);
+    }
+
+    function receive(source: Window, data: unknown): void {
+      window.dispatchEvent(new MessageEvent('message', { data, source }));
+    }
+
+    /** Mounts a three-card deck whose faces autoplay, with both frames ready and their outbound messages captured. */
+    async function mountAutoplaying(): Promise<{ front: Window; back: Window }> {
+      mountAtRoute();
+      const cards = [0, 1, 2].map((index) => {
+        const base = card(index);
+        return { ...base, front: { ...base.front, autoplay: true }, back: { ...base.back, autoplay: true } };
+      });
+      vi.spyOn(apiClient, 'deckPreviewCards').mockResolvedValue({ cards, total: 3, page: 1, per_page: 20, sort: 'created' });
+      vi.spyOn(apiClient, 'deckPreviewNoteStep').mockResolvedValue({ position: null });
+      instance = mount(DeckPreviewView, { target });
+      await flush();
+      const windows = frames();
+      vi.spyOn(windows.front, 'postMessage').mockImplementation(() => {});
+      vi.spyOn(windows.back, 'postMessage').mockImplementation(() => {});
+      receive(windows.front, { type: 'ready' });
+      receive(windows.back, { type: 'ready' });
+      await flush();
+      return windows;
+    }
+
+    it('holds the back face until the front face has finished its autoplay', async () => {
+      const { front, back } = await mountAutoplaying();
+      expect(lastShow(front)).toMatchObject({ side: 'question', autoplay: true, holdAutoplay: false });
+      expect(lastShow(back)).toMatchObject({ side: 'answer', autoplay: true, holdAutoplay: true });
+      expect(sent(back, 'autoplay')).toEqual([]);
+
+      const frontSeq = lastShow(front)!.seq;
+      receive(front, { type: 'autoplayed', seq: frontSeq });
+      await flush();
+      expect(sent(back, 'autoplay')).toEqual([{ type: 'autoplay', seq: lastShow(back)!.seq }]);
+      // The release is its own message: the back face is not sent again.
+      expect(sent(back, 'show')).toHaveLength(1);
+    });
+
+    it('holds the back face again on the next card and on a return to a card already seen', async () => {
+      const { front, back } = await mountAutoplaying();
+      receive(front, { type: 'autoplayed', seq: lastShow(front)!.seq });
+      await flush();
+      expect(sent(back, 'autoplay')).toHaveLength(1);
+
+      el('preview-next')!.click();
+      await flush();
+      expect(lastShow(back)).toMatchObject({ html: '<p>back</p>', holdAutoplay: true });
+
+      el('preview-prev')!.click();
+      await flush();
+      expect(lastShow(back)).toMatchObject({ holdAutoplay: true });
+      expect(sent(back, 'autoplay')).toHaveLength(1);
+    });
+
+    it('does not release the back face for a report about the previous card or from another frame', async () => {
+      const { front, back } = await mountAutoplaying();
+      const firstSeq = lastShow(front)!.seq;
+
+      el('preview-next')!.click();
+      await flush();
+      // The first card's front finishing after the cursor moved on, and the back frame's own report, release nothing.
+      receive(front, { type: 'autoplayed', seq: firstSeq });
+      receive(back, { type: 'autoplayed', seq: lastShow(back)!.seq });
+      await flush();
+      expect(sent(back, 'autoplay')).toEqual([]);
+
+      receive(front, { type: 'autoplayed', seq: lastShow(front)!.seq });
+      await flush();
+      expect(sent(back, 'autoplay')).toEqual([{ type: 'autoplay', seq: lastShow(back)!.seq }]);
+    });
+  });
 });

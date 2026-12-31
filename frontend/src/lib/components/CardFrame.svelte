@@ -27,7 +27,7 @@
    * Every incoming message is accepted only from this component's own iframe and every field is validated, because the
    * frame may report anything a card's script asks it to.
    */
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { t } from '../i18n';
   import { SHORTCODE_LABEL_KEYS } from '../shortcodes';
   import { appVersion } from '../version';
@@ -47,6 +47,18 @@
     /** `<base href>` prefix that relative media names resolve against, `/fm/<token>/`. */
     mediaBase: string;
     autoplay?: boolean;
+    /**
+     * Whether the face's autoplay waits. A held face is shown at once but starts its tags only when this turns false.
+     * A page that shows two faces together holds the second until the first reports `onautoplayed`, because the two
+     * frames are separate documents and would otherwise play over each other. A face shown while this is already false
+     * plays at once. Changing it never sends the face again.
+     */
+    holdAutoplay?: boolean;
+    /**
+     * Called when the latest face's autoplay has finished: its audio and speech tags have all ended or been skipped, or
+     * there was nothing to play. Not called when a click or a new face cancelled the sequence.
+     */
+    onautoplayed?: () => void;
     /** The audio and TTS tags the face's play markers address (Go: CardFace.av_tags). */
     avTags?: AVTag[];
     /** The card's zero-based template ordinal; the frame writes `card` + ordinal + 1 on its body, as Anki does. */
@@ -88,6 +100,8 @@
     side,
     mediaBase,
     autoplay = false,
+    holdAutoplay = false,
+    onautoplayed,
     avTags = [],
     ordinal = 0,
     prewarm = false,
@@ -127,6 +141,8 @@
         side,
         mediaBase,
         autoplay,
+        // Untracked: the release below is its own message, so a change of the hold must not resend the face.
+        holdAutoplay: untrack(() => holdAutoplay),
         avTags: $state.snapshot(avTags),
         labels,
         ordinal,
@@ -156,6 +172,19 @@
   $effect(() => {
     void [html, css, bodyClass, side, mediaBase, autoplay, avTags, ordinal, focusAnswer, ready, iframe];
     sendShow();
+  });
+
+  /** Releases the latest face's held autoplay; the frame ignores a release for a face that was not held. */
+  function sendRelease(): void {
+    const win = iframe?.contentWindow;
+    if (!win || !ready || showSeq === 0) return;
+    win.postMessage({ type: 'autoplay', seq: showSeq }, '*');
+  }
+
+  // The release follows the hold alone: when it turns false, the face the frame shows now may start.
+  $effect(() => {
+    void [holdAutoplay, ready, iframe];
+    if (!holdAutoplay) sendRelease();
   });
 
   // The warm-up is independent of the face: it depends only on the parent's decision and on the frame being ready.
@@ -222,6 +251,10 @@
         if (onshown) void tick().then(() => onshown({ frame, answerTop }));
         return;
       }
+      case 'autoplayed':
+        // A report for an older show is a face that is no longer on screen.
+        if (data.seq === showSeq) onautoplayed?.();
+        return;
       case 'height':
         if (typeof data.px === 'number' && Number.isFinite(data.px) && data.px >= 0 && data.px <= 100000) {
           height = Math.round(data.px);

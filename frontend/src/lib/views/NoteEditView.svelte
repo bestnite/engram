@@ -100,6 +100,13 @@
   const previewCount = $derived(previewCards?.length ?? 0);
   const shownIndex = $derived(Math.min(previewIndex, Math.max(previewCount - 1, 0)));
   const shownCard = $derived(previewCards?.[shownIndex] ?? null);
+  // The front and back previews are separate frames that would start their audio together. The back's autoplay is held
+  // until the front's has finished; the token is a new object for every card shown, so an earlier card's report never
+  // releases the current one.
+  // Raw state: a deep $state would store a proxy of the token, and the identity check below would never match.
+  const shownVisit = $derived({ card: shownCard });
+  let frontAutoplayedFor = $state.raw<{ card: NotePreviewCard | null } | null>(null);
+  const holdBackAutoplay = $derived(frontAutoplayedFor !== shownVisit);
   const pagerButton =
     'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40';
   let previewReady = $state(false);
@@ -898,6 +905,7 @@
                           side="question"
                           mediaBase={card.front.media_base}
                           autoplay={card.front.autoplay ?? false}
+                          onautoplayed={() => (frontAutoplayedFor = shownVisit)}
                           avTags={card.front.av_tags ?? []}
                           title={$t('note_preview.front')}
                           focusAnswer={false}
@@ -913,6 +921,7 @@
                           side="answer"
                           mediaBase={card.back.media_base}
                           autoplay={card.back.autoplay ?? false}
+                          holdAutoplay={holdBackAutoplay}
                           avTags={card.back.av_tags ?? []}
                           title={$t('note_preview.back')}
                         />

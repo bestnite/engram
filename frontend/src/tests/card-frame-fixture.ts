@@ -19,6 +19,8 @@ export interface ShownFace {
   side: string;
   mediaBase: string;
   autoplay: boolean;
+  /** Whether the face's autoplay waits for the parent's release. */
+  holdAutoplay?: boolean;
   ordinal: number;
   /** The parent's number for this show; the frame echoes it in `shown`. */
   seq?: number;

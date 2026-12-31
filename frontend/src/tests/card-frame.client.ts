@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { mount, unmount, flushSync } from 'svelte';
 import CardFrame from '../lib/components/CardFrame.svelte';
 import Harness from './card-frame-harness.svelte';
+import HoldHarness from './card-frame-hold-harness.svelte';
 
 /**
  * The parent side of the frame protocol.
@@ -78,6 +79,7 @@ describe('CardFrame outbound messages', () => {
       side: 'question',
       mediaBase: '/fm/token/',
       autoplay: false,
+      holdAutoplay: false,
       avTags: [],
       // The frame builds the shortcode controls, and it labels them from the catalog entries the parent sends: importing the
       // catalog there would pull every locale file into the frame document.
@@ -355,5 +357,73 @@ describe('CardFrame math warm-up', () => {
     await flush();
 
     expect(posted(win).filter((message) => message.type === 'prewarm')).toEqual([]);
+  });
+});
+
+describe('CardFrame held autoplay', () => {
+  async function mountHeld(onautoplayed?: () => void): Promise<{ target: HTMLElement; win: Window }> {
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    instance = mount(HoldHarness, { target, props: { onautoplayed } });
+    flushSync();
+    const win = frame(target).contentWindow!;
+    vi.spyOn(win, 'postMessage').mockImplementation(() => {});
+    receive(win, { type: 'ready' });
+    await flush();
+    return { target, win };
+  }
+
+  function click(target: HTMLElement, testId: string): void {
+    (target.querySelector(`[data-testid="${testId}"]`) as HTMLButtonElement).click();
+  }
+
+  it('sends a held face with the hold set and releases it, without resending the face, when the hold turns off', async () => {
+    const { target, win } = await mountHeld();
+    const shows = () => posted(win).filter((message) => message.type === 'show');
+    const releases = () => posted(win).filter((message) => message.type === 'autoplay');
+    expect(shows()).toHaveLength(1);
+    expect(shows()[0]).toMatchObject({ autoplay: true, holdAutoplay: true, seq: 1 });
+    expect(releases()).toEqual([]);
+
+    click(target, 'harness-release');
+    await flush();
+    expect(releases()).toEqual([{ type: 'autoplay', seq: 1 }]);
+    expect(shows()).toHaveLength(1);
+
+    // Holding again sends nothing: the face that was released keeps playing.
+    click(target, 'harness-hold');
+    await flush();
+    expect(releases()).toHaveLength(1);
+    expect(shows()).toHaveLength(1);
+  });
+
+  it('releases the latest show, not one the frame no longer shows', async () => {
+    const { target, win } = await mountHeld();
+    click(target, 'harness-next');
+    await flush();
+    click(target, 'harness-release');
+    await flush();
+    expect(posted(win).filter((message) => message.type === 'autoplay')).toEqual([{ type: 'autoplay', seq: 2 }]);
+  });
+
+  it('reports autoplayed only for the latest show of its own iframe', async () => {
+    const onautoplayed = vi.fn();
+    const { target, win } = await mountHeld(onautoplayed);
+
+    // Another window, and a report without a number, are not this frame's face.
+    receive(window, { type: 'autoplayed', seq: 1 });
+    receive(win, { type: 'autoplayed' });
+    await flush();
+    expect(onautoplayed).not.toHaveBeenCalled();
+
+    click(target, 'harness-next');
+    await flush();
+    receive(win, { type: 'autoplayed', seq: 1 });
+    await flush();
+    expect(onautoplayed).not.toHaveBeenCalled();
+
+    receive(win, { type: 'autoplayed', seq: 2 });
+    await flush();
+    expect(onautoplayed).toHaveBeenCalledTimes(1);
   });
 });

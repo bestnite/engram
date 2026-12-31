@@ -445,13 +445,18 @@ rules as a timer round), and lists the history with `GET /api/v1/admin/jobs`.
   the sandboxed iframe, sends `show` (with the card ordinal, side and media base) and `theme`, and
   forwards the frame's key presses and `answer {value}` messages to the view. The message contract
   between the two documents is:
-  - parent to frame: `show {html, css, bodyClass, side, mediaBase, autoplay, avTags, labels, ordinal, seq, focus}`,
-    `theme {dark}`, `prewarm` and `replay`;
+  - parent to frame: `show {html, css, bodyClass, side, mediaBase, autoplay, holdAutoplay, avTags, labels, ordinal, seq, focus}`,
+    `theme {dark}`, `prewarm`, `replay` and `autoplay {seq}`;
   - frame to parent: `ready`, `height {px}`, `key {key, code, ctrl, alt, shift, meta}`,
-    `answer {value}` and `link {href}`.
+    `answer {value}`, `link {href}` and `autoplayed {seq}`.
 
   `labels` carries the catalog entries of the shortcode controls, `seq` is the number the frame echoes in
-  its `shown` report, and `focus` decides whether a question face takes the caret. A view that shows an
+  its `shown` report, and `focus` decides whether a question face takes the caret. A face sent with
+  `holdAutoplay` renders at once but starts its tags only on an `autoplay` release carrying its `seq`; the
+  frame reports `autoplayed` when the face's audio and speech have finished, or at once when there is nothing
+  to play, and not when a click or a new face cancelled them. The deck preview and the note editor's preview
+  show both faces at the same time, so they hold the back face until the front face reports `autoplayed`:
+  the two frames are separate documents and would otherwise play over each other. A view that shows an
   answer later mounts the answer frame once the question face reports that it is on screen, and sends the face
   on reveal: the review page does this for both the self-rated and the machine-graded flow. The answer frame's
   document, its runtime and its MathJax therefore arrive while the learner reads the question, the first paint

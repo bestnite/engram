@@ -1054,8 +1054,11 @@ function cancelSequence(): void {
 /**
  * Plays the given audio and speech sources one after another, in the order given. A tag that cannot start is
  * skipped; a user click cancels the rest. Videos are started by the caller, which owns their segment-free playback.
+ *
+ * `onDone` runs once, after the last source has ended or been skipped. A cancelled sequence never calls it: a cancel
+ * is the user or a new face taking over, and whatever waits for this sequence must not start behind them.
  */
-export function playShortcodeSequence(sources: HTMLElement[]): void {
+export function playShortcodeSequence(sources: HTMLElement[], onDone?: () => void): void {
   const sequence = { id: ++sequenceNumber };
   activeSequence = sequence;
   let index = 0;
@@ -1064,6 +1067,7 @@ export function playShortcodeSequence(sources: HTMLElement[]): void {
     const source = sources[index++];
     if (!source) {
       activeSequence = null;
+      onDone?.();
       return;
     }
     const button = source.querySelector<HTMLButtonElement>(`button[${BUTTON_MARKER}]`);

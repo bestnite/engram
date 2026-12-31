@@ -209,3 +209,171 @@ describe('card frame audio playback', () => {
     expect(parent.postMessage.mock.calls.some(([message]) => (message as { type?: string }).type === 'key')).toBe(false);
   });
 });
+
+/**
+ * A page that shows two faces at once (the deck preview, the note editor's preview) holds the second face's autoplay
+ * until the first face reports that its own has finished: the two frames are separate documents and would otherwise
+ * play over each other. These cases pin the frame's half of that protocol.
+ */
+describe('card frame held autoplay', () => {
+  function reports(): Array<Record<string, unknown>> {
+    return parent.postMessage.mock.calls
+      .map(([message]) => message as Record<string, unknown>)
+      .filter((message) => message.type === 'autoplayed');
+  }
+
+  function heldAnswer(overrides: Record<string, unknown> = {}): MessageEvent {
+    return showMessage({
+      side: 'answer',
+      html: '<p>[anki:play:a:0]</p>',
+      avTags: [sound('a', 'answer.mp3')],
+      autoplay: true,
+      holdAutoplay: true,
+      seq: 4,
+      ...overrides,
+    });
+  }
+
+  it('reports autoplayed only after the last tag of the face has ended', async () => {
+    const media = installMedia();
+    runtime = createRuntime({ parent: parent as unknown as Window });
+
+    await runtime.handleMessage(
+      showMessage({
+        html: '<p>[anki:play:q:0] [anki:play:q:1]</p>',
+        avTags: [sound('q', 'first.mp3'), sound('q', 'second.mp3')],
+        autoplay: true,
+        seq: 7,
+      }),
+    );
+    await flush();
+    expect(reports()).toEqual([]);
+
+    media.plays[0]!.dispatchEvent(new Event('ended'));
+    await flush();
+    expect(reports()).toEqual([]);
+
+    media.plays[1]!.dispatchEvent(new Event('ended'));
+    await flush();
+    expect(reports()).toEqual([{ type: 'autoplayed', seq: 7 }]);
+  });
+
+  it('reports autoplayed at once when the face has nothing to play or autoplay is off', async () => {
+    installMedia();
+    runtime = createRuntime({ parent: parent as unknown as Window });
+
+    await runtime.handleMessage(showMessage({ html: '<p>silent</p>', autoplay: true, seq: 1 }));
+    await runtime.handleMessage(
+      showMessage({ html: '<p>[anki:play:q:0]</p>', avTags: [sound('q', 'clip.mp3')], autoplay: false, seq: 2 }),
+    );
+    expect(reports()).toEqual([
+      { type: 'autoplayed', seq: 1 },
+      { type: 'autoplayed', seq: 2 },
+    ]);
+  });
+
+  it('holds a face until the release for its show, then plays it and reports', async () => {
+    const media = installMedia();
+    runtime = createRuntime({ parent: parent as unknown as Window });
+
+    await runtime.handleMessage(heldAnswer());
+    await flush();
+    expect(media.play).not.toHaveBeenCalled();
+
+    await runtime.handleMessage(fromParent({ type: 'autoplay', seq: 4 }));
+    await flush();
+    expect(media.play).toHaveBeenCalledTimes(1);
+    expect(media.plays[0]?.getAttribute('src')).toBe('answer.mp3');
+
+    media.plays[0]!.dispatchEvent(new Event('ended'));
+    await flush();
+    expect(reports()).toEqual([{ type: 'autoplayed', seq: 4 }]);
+  });
+
+  it('ignores a release for another show, a repeated release and a release from another window', async () => {
+    const media = installMedia();
+    runtime = createRuntime({ parent: parent as unknown as Window });
+
+    await runtime.handleMessage(heldAnswer());
+    await runtime.handleMessage(fromParent({ type: 'autoplay', seq: 3 }));
+    await runtime.handleMessage(fromParent({ type: 'autoplay' }));
+    await runtime.handleMessage(
+      new MessageEvent('message', { data: { type: 'autoplay', seq: 4 }, source: window as unknown as MessageEventSource }),
+    );
+    await flush();
+    expect(media.play).not.toHaveBeenCalled();
+
+    await runtime.handleMessage(fromParent({ type: 'autoplay', seq: 4 }));
+    await runtime.handleMessage(fromParent({ type: 'autoplay', seq: 4 }));
+    await flush();
+    expect(media.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not play a face twice when a release arrives for a face that was not held', async () => {
+    const media = installMedia();
+    runtime = createRuntime({ parent: parent as unknown as Window });
+
+    await runtime.handleMessage(heldAnswer({ holdAutoplay: false }));
+    await flush();
+    expect(media.play).toHaveBeenCalledTimes(1);
+
+    await runtime.handleMessage(fromParent({ type: 'autoplay', seq: 4 }));
+    await flush();
+    expect(media.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts a face released while it was still rendering once it is ready', async () => {
+    const media = installMedia();
+    runtime = createRuntime({ parent: parent as unknown as Window });
+
+    // The show is not awaited: the release lands while the face's scripts are still running.
+    const shown = runtime.handleMessage(heldAnswer({ html: '<script>window.__engramProbe = 1;</script><p>[anki:play:a:0]</p>' }));
+    await runtime.handleMessage(fromParent({ type: 'autoplay', seq: 4 }));
+    await shown;
+    await flush();
+    expect(media.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('never reports a sequence a click cancelled, so a held face behind it stays silent', async () => {
+    const media = installMedia();
+    runtime = createRuntime({ parent: parent as unknown as Window });
+
+    await runtime.handleMessage(
+      showMessage({
+        html: '<p>[anki:play:q:0] [anki:play:q:1]</p>',
+        avTags: [sound('q', 'first.mp3'), sound('q', 'second.mp3')],
+        autoplay: true,
+        seq: 2,
+      }),
+    );
+    await flush();
+    // Pausing the playing tag is the user taking over.
+    document.querySelector<HTMLButtonElement>('button[data-shortcode-control="audio"]')!.click();
+    await flush();
+    expect(media.play).toHaveBeenCalledTimes(1);
+    expect(reports()).toEqual([]);
+  });
+
+  it('stops the previous face sequence when a new face is shown', async () => {
+    const media = installMedia();
+    runtime = createRuntime({ parent: parent as unknown as Window });
+
+    await runtime.handleMessage(
+      showMessage({
+        html: '<p>[anki:play:q:0] [anki:play:q:1]</p>',
+        avTags: [sound('q', 'first.mp3'), sound('q', 'second.mp3')],
+        autoplay: true,
+        seq: 1,
+      }),
+    );
+    await flush();
+    const first = media.plays[0]!;
+
+    // The next face is held, so nothing of it plays; the old sequence must not go on to its second tag either.
+    await runtime.handleMessage(heldAnswer({ seq: 2 }));
+    first.dispatchEvent(new Event('ended'));
+    await flush();
+    expect(media.play).toHaveBeenCalledTimes(1);
+    expect(reports()).toEqual([]);
+  });
+});
