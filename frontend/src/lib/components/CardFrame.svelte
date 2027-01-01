@@ -49,14 +49,15 @@
     autoplay?: boolean;
     /**
      * Whether the face's autoplay waits. A held face is shown at once but starts its tags only when this turns false.
-     * A page that shows two faces together holds the second until the first reports `onautoplayed`, because the two
-     * frames are separate documents and would otherwise play over each other. A face shown while this is already false
-     * plays at once. Changing it never sends the face again.
+     * A page whose faces render in separate frames holds the second face until the first reports `onautoplayed`,
+     * because the frames are separate documents and would otherwise play over each other. A face shown while this is
+     * already false plays at once. Changing it never sends the face again.
      */
     holdAutoplay?: boolean;
     /**
-     * Called when the latest face's autoplay has finished: its audio and speech tags have all ended or been skipped, or
-     * there was nothing to play. Not called when a click or a new face cancelled the sequence.
+     * Called when the latest face's autoplay has finished: its audio and speech tags have all ended or been skipped,
+     * there was nothing to play, or autoplay is off. Not called when a click, a replay, or a new face cancelled the
+     * sequence.
      */
     onautoplayed?: () => void;
     /** The audio and TTS tags the face's play markers address (Go: CardFace.av_tags). */

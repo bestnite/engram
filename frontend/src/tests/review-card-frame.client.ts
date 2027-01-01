@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mount, unmount, flushSync } from 'svelte';
 import ReviewView from '../lib/views/ReviewView.svelte';
-import type { ApiClient, DueCard } from '../lib/api';
+import type { ApiClient, CardFace, DueCard } from '../lib/api';
 import { setLocale } from '../lib/i18n';
 import { face, faces } from './card-face-fixture';
 import { frames, shownFaces, postAnswerFromFrame, frameDocument, reportShown } from './card-frame-fixture';
@@ -521,5 +521,211 @@ describe('ReviewView question placeholder', () => {
     const target = await mountView(renderReviewCard);
     expect(target.querySelector('[data-testid="review-render-notice"]')).not.toBeNull();
     expect(placeholder(target)).toBeNull();
+  });
+});
+
+describe('ReviewView face autoplay ordering', () => {
+  let instance: ReturnType<typeof mount> | null = null;
+
+  afterEach(() => {
+    if (instance) unmount(instance);
+    instance = null;
+    document.body.innerHTML = '';
+    vi.restoreAllMocks();
+  });
+
+  async function flush(): Promise<void> {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    flushSync();
+  }
+
+  function basicCard(overrides: Partial<DueCard> = {}): DueCard {
+    return {
+      card_id: 'r1',
+      note_id: 'n1',
+      deck_id: 'd1',
+      state: 'new',
+      due_at: '',
+      retrievability: 0,
+      fields: { front: 'Q', back: 'A' },
+      tags: [],
+      template: 'forward',
+      version: 0,
+      answer_control: null,
+      machine_graded: false,
+      field_order: ['front', 'back'],
+      ...overrides,
+    };
+  }
+
+  function faceResponse(front: CardFace, back: CardFace) {
+    return {
+      card_id: 'r1',
+      ordinal: 0,
+      front,
+      back,
+      type_in: false,
+      answer_includes_question: false,
+      edit_href: '/decks/d1/notes/n1',
+    };
+  }
+
+  async function mountCard(card: DueCard, client: Partial<ApiClient>): Promise<HTMLElement> {
+    setLocale('zh-CN');
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    instance = mount(ReviewView, {
+      target,
+      props: { client: { getDueCards: vi.fn().mockResolvedValue({ cards: [card] }), ...client } as unknown as ApiClient },
+    });
+    await flush();
+    return target;
+  }
+
+  function sent(win: Window, type: string): Array<Record<string, unknown>> {
+    return ((win.postMessage as unknown as { mock?: { calls: unknown[][] } }).mock?.calls ?? [])
+      .map((call) => call[0] as Record<string, unknown>)
+      .filter((message) => message.type === type);
+  }
+
+  function lastShow(win: Window): Record<string, unknown> {
+    const show = sent(win, 'show').at(-1);
+    if (!show) throw new Error('frame never received a show message');
+    return show;
+  }
+
+  function receive(source: Window, data: unknown): void {
+    window.dispatchEvent(new MessageEvent('message', { data, source }));
+  }
+
+  function frameWindow(target: HTMLElement, side: 'question' | 'answer'): Window {
+    const iframe = frames(target).find((candidate) => candidate.getAttribute('data-side') === side);
+    if (!iframe?.contentWindow) throw new Error(`no ${side} frame`);
+    return iframe.contentWindow;
+  }
+
+  async function readyFrame(target: HTMLElement, side: 'question' | 'answer'): Promise<Window> {
+    const win = frameWindow(target, side);
+    vi.spyOn(win, 'postMessage').mockImplementation(() => {});
+    receive(win, { type: 'ready' });
+    await flush();
+    return win;
+  }
+
+  async function reportShown(win: Window): Promise<void> {
+    receive(win, { type: 'shown', seq: lastShow(win).seq, answerTop: null });
+    await flush();
+  }
+
+  it('holds a self-graded revealed answer until the question frame reports autoplayed', async () => {
+    const renderReviewCard = vi.fn().mockResolvedValue(
+      faceResponse(
+        face('<p>question</p>', { autoplay: true }),
+        face('<p>answer</p>', { side: 'back', autoplay: true }),
+      ),
+    );
+    const target = await mountCard(basicCard(), { renderReviewCard });
+    const front = await readyFrame(target, 'question');
+    expect(lastShow(front)).toMatchObject({ side: 'question', autoplay: true, holdAutoplay: false });
+
+    await reportShown(front);
+    const answer = await readyFrame(target, 'answer');
+    expect(lastShow(answer)).toMatchObject({ side: 'answer', autoplay: true, holdAutoplay: true });
+    expect(sent(answer, 'autoplay')).toEqual([]);
+
+    (target.querySelector('[data-testid="review-reveal"]') as HTMLElement).click();
+    await flush();
+    expect(lastShow(answer)).toMatchObject({ html: '<p>answer</p>', autoplay: true, holdAutoplay: true });
+    const answerSeq = lastShow(answer).seq;
+    expect(sent(answer, 'autoplay')).toEqual([]);
+
+    // A report for an older show and a report from the answer frame itself release nothing.
+    receive(front, { type: 'autoplayed', seq: -1 });
+    receive(answer, { type: 'autoplayed', seq: answerSeq });
+    await flush();
+    expect(sent(answer, 'autoplay')).toEqual([]);
+
+    receive(front, { type: 'autoplayed', seq: lastShow(front).seq });
+    await flush();
+    expect(sent(answer, 'autoplay')).toEqual([{ type: 'autoplay', seq: answerSeq }]);
+    // The release is its own message: the answer face is not sent again.
+    expect(sent(answer, 'show')).toHaveLength(2);
+  });
+
+  it('holds the short-answer reference face until the question frame reports autoplayed', async () => {
+    const renderReviewCard = vi.fn().mockResolvedValue(
+      faceResponse(
+        face('<p>question</p>', { autoplay: true }),
+        face('<p>reference</p>', { side: 'back', autoplay: true }),
+      ),
+    );
+    const target = await mountCard(basicCard({ answer_control: 'short_answer' }), { renderReviewCard });
+    const front = await readyFrame(target, 'question');
+
+    (target.querySelector('[data-testid="review-reveal"]') as HTMLElement).click();
+    await flush();
+    const answer = await readyFrame(target, 'answer');
+    expect(lastShow(answer)).toMatchObject({ html: '<p>reference</p>', autoplay: true, holdAutoplay: true });
+    expect(sent(answer, 'autoplay')).toEqual([]);
+
+    receive(front, { type: 'autoplayed', seq: lastShow(front).seq });
+    await flush();
+    expect(sent(answer, 'autoplay')).toEqual([{ type: 'autoplay', seq: lastShow(answer).seq }]);
+  });
+
+  it('holds a graded answer revealed before the question finishes', async () => {
+    const renderReviewCard = vi.fn().mockResolvedValue(
+      faceResponse(
+        face('<p>question</p>', { autoplay: true }),
+        face('<p>answer</p>', { side: 'back', autoplay: true }),
+      ),
+    );
+    const revealGradedAnswer = vi.fn().mockResolvedValue({
+      card_id: 'r1',
+      revealed: true,
+      answer_html: '<p>revealed</p>',
+      back: face('<p>revealed</p>', { side: 'back', autoplay: true }),
+    });
+    const target = await mountCard(basicCard({ machine_graded: true, answer_control: 'text' }), {
+      renderReviewCard,
+      revealGradedAnswer,
+    });
+    const front = await readyFrame(target, 'question');
+    await reportShown(front);
+    const answer = await readyFrame(target, 'answer');
+
+    (target.querySelector('[data-testid="review-graded-reveal"]') as HTMLElement).click();
+    await flush();
+    expect(lastShow(answer)).toMatchObject({ html: '<p>revealed</p>', autoplay: true, holdAutoplay: true });
+    expect(sent(answer, 'autoplay')).toEqual([]);
+
+    receive(front, { type: 'autoplayed', seq: lastShow(front).seq });
+    await flush();
+    expect(sent(answer, 'autoplay')).toEqual([{ type: 'autoplay', seq: lastShow(answer).seq }]);
+  });
+
+  it('leaves a graded answer unheld when the question is plain text without a frame', async () => {
+    const renderReviewCard = vi.fn().mockResolvedValue(
+      faceResponse(
+        face(''),
+        face('<p>answer</p>', { side: 'back', autoplay: true }),
+      ),
+    );
+    const revealGradedAnswer = vi.fn().mockResolvedValue({
+      card_id: 'r1',
+      revealed: true,
+      answer_html: '<p>revealed</p>',
+      back: face('<p>revealed</p>', { side: 'back', autoplay: true }),
+    });
+    const target = await mountCard(basicCard({ machine_graded: true, answer_control: 'text' }), {
+      renderReviewCard,
+      revealGradedAnswer,
+    });
+    const answer = await readyFrame(target, 'answer');
+    expect(lastShow(answer)).toMatchObject({ html: '', autoplay: true, holdAutoplay: false });
+
+    (target.querySelector('[data-testid="review-graded-reveal"]') as HTMLElement).click();
+    await flush();
+    expect(lastShow(answer)).toMatchObject({ html: '<p>revealed</p>', autoplay: true, holdAutoplay: false });
   });
 });

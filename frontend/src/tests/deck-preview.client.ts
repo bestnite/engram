@@ -398,5 +398,25 @@ describe('deck preview page', () => {
       await flush();
       expect(sent(back, 'autoplay')).toEqual([{ type: 'autoplay', seq: lastShow(back)!.seq }]);
     });
+
+    it('holds the back face again when a language change resends the faces', async () => {
+      const { front, back } = await mountAutoplaying();
+      receive(front, { type: 'autoplayed', seq: lastShow(front)!.seq });
+      await flush();
+      expect(sent(back, 'autoplay')).toHaveLength(1);
+
+      // The frame labels come from the active locale, so a language switch re-sends both faces and restarts the front's
+      // audio; the back has to wait for that new show.
+      setLocale('zh-CN');
+      await flush();
+      expect(lastShow(front)).toMatchObject({ autoplay: true, holdAutoplay: false });
+      expect(lastShow(back)).toMatchObject({ autoplay: true, holdAutoplay: true });
+      expect(sent(back, 'autoplay')).toHaveLength(1);
+
+      receive(front, { type: 'autoplayed', seq: lastShow(front)!.seq });
+      await flush();
+      expect(sent(back, 'autoplay')).toHaveLength(2);
+      expect(sent(back, 'autoplay').at(-1)).toEqual({ type: 'autoplay', seq: lastShow(back)!.seq });
+    });
   });
 });
