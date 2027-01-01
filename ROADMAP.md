@@ -3916,23 +3916,32 @@ Go-internal: `api.Deps` accepts an optional `Media *media.Store`; `api.UploadMed
 
 #### First review card audio and TTS rendering (GitHub issue #6)
 
-**Completed 2027-01-02.** Task commit `4dd8894` (`fix(review): request frame-ready HTML from review/start for the first card`).
+**Completed 2027-01-02.** Task commits `4dd8894` (`fix(review): request frame-ready HTML from review/start for the first card`)
+and `da6646d` (`fix(review): request frame-ready HTML when giving up a graded card`).
 
 The web client's `startReview()` now sends `X-Engram-Frame: 1` on
-`GET /api/v1/review/start`, matching the other review endpoints whose inline
-`rendered_card` is displayed in the sandboxed card frame. Before this fix the first
+`GET /api/v1/review/start`, the same header the other review requests whose inline
+`rendered_card` is displayed in the sandboxed card frame send. Before this fix the first
 card of a review session kept literal `[anki:tts]` and `[sound:]` tags in its HTML
 with an empty `av_tags` list until graded, and showed literal audio/TTS text instead
 of play buttons. `GET /api/v1/review/start` still returns non-frame HTML with absolute
 media URLs when the header is omitted.
 
+The follow-up fixed the one remaining review request that omitted the header:
+`giveUp()` calls `submitGradedReview()` and now passes `{ frame: true }`, so the next
+card rendered inline after giving up on a revealed machine-graded card is frame-ready
+as well. Every review request whose response carries an inline card render now sends
+`X-Engram-Frame: 1`.
+
 **Verification.** `npm --prefix frontend run build` and `npm --prefix frontend run check`
 passed; frontend Vitest unit tests passed (686 tests) including the new header
-assertions; `go build ./...`, `go vet ./...`, tracked-file `gofmt -l` and `go test ./...`
-passed on merged `main` (all packages ok; PostgreSQL-gated tests skipped with
-`TEST_PG_DSN` unset). A new server test pins both the frame request (play markers and
-`av_tags` TTS entry) and the non-frame request (literal `[anki:tts]` tags).
+assertions; the review client test files passed (49 tests), including the graded give-up
+regression asserting `{ frame: true }` and the applied inline next-card render (it fails
+without the option); `go build ./...`, `go vet ./...`, tracked-file `gofmt -l` and
+`go test ./...` passed on merged `main` (all packages ok; PostgreSQL-gated tests skipped
+with `TEST_PG_DSN` unset). A new server test pins both the frame request (play markers
+and `av_tags` TTS entry) and the non-frame request (literal `[anki:tts]` tags).
 
-**Breaking change.** No — `startReview()` client behaviour only; the HTTP route, MCP
-tools, database schema, configuration and file formats are unchanged, and requests
-without `X-Engram-Frame: 1` receive the same response body as before.
+**Breaking change.** No — web-client request headers only; the HTTP routes, MCP tools,
+database schema, configuration and file formats are unchanged, and requests without
+`X-Engram-Frame: 1` receive the same response body as before.
