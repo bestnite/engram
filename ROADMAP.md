@@ -3913,3 +3913,26 @@ value; unknown `status` values are now rejected with `400 invalid_request` inste
 behaving like `active`. No database schema, migration, configuration key or package format change.
 Go-internal: `api.Deps` accepts an optional `Media *media.Store`; `api.UploadMedia`,
 `api.CreateMediaUpload` and `api.UploadMediaWithTicket` are new.
+
+#### First review card audio and TTS rendering (GitHub issue #6)
+
+**Completed 2027-01-02.** Task commit `4dd8894` (`fix(review): request frame-ready HTML from review/start for the first card`).
+
+The web client's `startReview()` now sends `X-Engram-Frame: 1` on
+`GET /api/v1/review/start`, matching the other review endpoints whose inline
+`rendered_card` is displayed in the sandboxed card frame. Before this fix the first
+card of a review session kept literal `[anki:tts]` and `[sound:]` tags in its HTML
+with an empty `av_tags` list until graded, and showed literal audio/TTS text instead
+of play buttons. `GET /api/v1/review/start` still returns non-frame HTML with absolute
+media URLs when the header is omitted.
+
+**Verification.** `npm --prefix frontend run build` and `npm --prefix frontend run check`
+passed; frontend Vitest unit tests passed (686 tests) including the new header
+assertions; `go build ./...`, `go vet ./...`, tracked-file `gofmt -l` and `go test ./...`
+passed on merged `main` (all packages ok; PostgreSQL-gated tests skipped with
+`TEST_PG_DSN` unset). A new server test pins both the frame request (play markers and
+`av_tags` TTS entry) and the non-frame request (literal `[anki:tts]` tags).
+
+**Breaking change.** No — `startReview()` client behaviour only; the HTTP route, MCP
+tools, database schema, configuration and file formats are unchanged, and requests
+without `X-Engram-Frame: 1` receive the same response body as before.
