@@ -1,7 +1,7 @@
 <script lang="ts">
   import Page from '../components/ui/Page.svelte';
   import { onMount, tick } from 'svelte';
-  import { t } from '../i18n';
+  import { t, localeStore } from '../i18n';
   import { fieldText, htmlToText } from '../format';
   import { apiClient, ApiClientError } from '../api';
   import type { ApiClient, AVTag, CardFace, DueCard, ExtraNewStatus, GradedAnswer, GradedFeedback, ReviewQueueResponse, ReviewRenderResponse } from '../api';
@@ -205,6 +205,14 @@
   let feedbackMediaBase = $state('');
 
   const current = $derived(cards[0] || null);
+
+  // The question frame keeps playing while the answer appears below it (or is hidden), so the answer frame's autoplay is
+  // held until the question frame reports `autoplayed` for the face it now shows. The token changes on a new card, a new
+  // question face, and a language change (the frame re-sends the face with translated labels), so an earlier report never
+  // releases a later show. Raw state keeps the token's identity stable for the comparison.
+  const frontVisit = $derived({ card: current, face: frontFace, locale: $localeStore });
+  let frontAutoplayedFor = $state.raw<{ card: DueCard | null; face: CardFace | null; locale: string } | null>(null);
+  const holdAnswerAutoplay = $derived(frontInFrame && frontAutoplayedFor !== frontVisit);
 
   // "One more round": when the queue is empty and the review scope happens to be a single deck, read today's new card quota; if there are still new cards beyond today's quota
   // the completion page offers an append entry. The daily new card cap is a study goal rather than a hard limit, and appending only applies to today and only to yourself.
@@ -1192,6 +1200,7 @@
                   side="question"
                   mediaBase={frontFace?.media_base ?? ''}
                   autoplay={frontFace?.autoplay ?? false}
+                  onautoplayed={() => (frontAutoplayedFor = frontVisit)}
                   avTags={frontFace?.av_tags ?? []}
                   ordinal={cardOrdinal}
                   title={$t('note_preview.front')}
@@ -1227,6 +1236,7 @@
                     side="answer"
                     mediaBase={backFace?.media_base ?? ''}
                     autoplay={backFace?.autoplay ?? false}
+                    holdAutoplay={holdAnswerAutoplay}
                     avTags={revealed ? (backFace?.av_tags ?? []) : []}
                     prewarm={answerMayHaveMath}
                     title={$t('note_preview.back')}
@@ -1262,6 +1272,7 @@
                       side="answer"
                       mediaBase={backFace.media_base}
                       autoplay={backFace.autoplay ?? false}
+                      holdAutoplay={holdAnswerAutoplay}
                       avTags={backFace.av_tags ?? []}
                       title={$t('note_preview.back')}
                       onkey={onFrameKey}
@@ -1327,6 +1338,7 @@
                     side="question"
                     mediaBase={frontFace?.media_base ?? ''}
                     autoplay={frontFace?.autoplay ?? false}
+                    onautoplayed={() => (frontAutoplayedFor = frontVisit)}
                     avTags={frontFace?.av_tags ?? []}
                     title={$t('note_preview.front')}
                     onkey={onFrameKey}
@@ -1411,6 +1423,7 @@
                         side="answer"
                         mediaBase={feedback ? feedbackMediaBase : revealedMediaBase}
                         autoplay={feedback ? (feedback.back?.autoplay ?? backFace?.autoplay ?? false) : (backFace?.autoplay ?? false)}
+                        holdAutoplay={holdAnswerAutoplay}
                         avTags={feedback ? (feedback.back?.av_tags ?? []) : revealedAVTags}
                         prewarm={answerMayHaveMath}
                         title={$t('note_preview.back')}

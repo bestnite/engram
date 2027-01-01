@@ -378,6 +378,24 @@ describe('unified note editor — create mode', () => {
     );
     await flush();
     expect(releases()).toEqual([{ type: 'autoplay', seq: backShow!.seq }]);
+
+    const shows = (win: Window) =>
+      ((win.postMessage as unknown as { mock: { calls: unknown[][] } }).mock.calls ?? [])
+        .map((call) => call[0] as { type?: string; side?: string; seq?: number; holdAutoplay?: boolean })
+        .filter((message) => message.type === 'show');
+
+    // A language change re-sends both faces with new labels and restarts the front's audio; the back is held again.
+    setLocale('en');
+    await flush();
+    expect(shows(backFrame!.contentWindow!).at(-1)).toMatchObject({ side: 'answer', holdAutoplay: true });
+    expect(releases()).toHaveLength(1);
+    const nextFrontSeq = shows(frontFrame!.contentWindow!).at(-1)?.seq;
+    window.dispatchEvent(
+      new MessageEvent('message', { data: { type: 'autoplayed', seq: nextFrontSeq }, source: frontFrame!.contentWindow }),
+    );
+    await flush();
+    expect(releases()).toHaveLength(2);
+    expect(releases().at(-1)).toEqual({ type: 'autoplay', seq: shows(backFrame!.contentWindow!).at(-1)?.seq });
   });
 
   it('writes the note type CSS and the server body class into the preview frame document', async () => {

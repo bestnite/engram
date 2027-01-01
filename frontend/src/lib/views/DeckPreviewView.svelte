@@ -62,10 +62,11 @@
   const card = $derived(pages[pageOf(position)]?.[position % perPage] ?? null);
   // The two faces are separate frames, so each would start its own audio the moment it is shown and both would play at
   // once. The back face's autoplay is held until the front's has finished. The token is a new object every time the
-  // cursor lands on a card, including a card visited before, so a report from an earlier visit never releases this one.
+  // cursor lands on a card, including a card visited before, or the language changes (the frame re-sends the face with
+  // translated labels and starts its audio again), so a report from an earlier show never releases this one.
   // Raw state: a deep $state would store a proxy of the token, and the identity check below would never match.
-  const cardVisit = $derived({ card });
-  let frontAutoplayedFor = $state.raw<{ card: DeckPreviewCard | null } | null>(null);
+  const cardVisit = $derived({ card, locale: $localeStore });
+  let frontAutoplayedFor = $state.raw<{ card: DeckPreviewCard | null; locale: string } | null>(null);
   const holdBackAutoplay = $derived(frontAutoplayedFor !== cardVisit);
   const atStart = $derived(position <= 0);
   const atEnd = $derived(total === 0 || position >= total - 1);

@@ -3,7 +3,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { routeStore, navigate, matchRoute } from '../router';
   import { NOTE_TYPE_PARAM, RETURN_PARAM, safeReturnPath, withParam, withReturn, withoutParam } from '../return-to';
-  import { t } from '../i18n';
+  import { t, localeStore } from '../i18n';
   import { apiClient, ApiClientError } from '../api';
   import type { MediaItem, Note, NotePreviewCard, NoteType, NoteTypeField } from '../api';
   import NoteFieldsForm from '../components/NoteFieldsForm.svelte';
@@ -101,11 +101,12 @@
   const shownIndex = $derived(Math.min(previewIndex, Math.max(previewCount - 1, 0)));
   const shownCard = $derived(previewCards?.[shownIndex] ?? null);
   // The front and back previews are separate frames that would start their audio together. The back's autoplay is held
-  // until the front's has finished; the token is a new object for every card shown, so an earlier card's report never
-  // releases the current one.
+  // until the front's has finished; the token is a new object for every card shown, and also when the language changes
+  // (the frame re-sends the face with translated labels and starts its audio again), so an earlier report never releases
+  // the current show.
   // Raw state: a deep $state would store a proxy of the token, and the identity check below would never match.
-  const shownVisit = $derived({ card: shownCard });
-  let frontAutoplayedFor = $state.raw<{ card: NotePreviewCard | null } | null>(null);
+  const shownVisit = $derived({ card: shownCard, locale: $localeStore });
+  let frontAutoplayedFor = $state.raw<{ card: NotePreviewCard | null; locale: string } | null>(null);
   const holdBackAutoplay = $derived(frontAutoplayedFor !== shownVisit);
   const pagerButton =
     'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40';

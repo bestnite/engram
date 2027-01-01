@@ -46,8 +46,8 @@ export interface ShowMessage {
   autoplay: boolean;
   /**
    * Whether the face's autoplay waits for the parent's `autoplay` release instead of starting when the face is shown.
-   * A page that shows two faces at once holds the second one, so the two frames do not play over each other. False when
-   * the parent sent none.
+   * A page whose faces render in separate frames holds the second face until the first reports `autoplayed`, so the
+   * two frames do not play over each other. False when the parent sent none.
    */
   holdAutoplay: boolean;
   /** The audio and TTS tags the face's play markers address, with the side each was extracted from. */
