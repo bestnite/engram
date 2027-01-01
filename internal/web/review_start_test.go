@@ -1,11 +1,17 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 
 	"git.nite07.com/nite/engram/internal/auth"
+	"git.nite07.com/nite/engram/internal/notetype"
+	"git.nite07.com/nite/engram/internal/store"
 )
 
 // reviewStart answers the review page's opening request with the queue and the first card's rendered faces. The page needs
@@ -100,5 +106,72 @@ func TestReviewStartRejectsUnreadableDeck(t *testing.T) {
 	rec := getWithCookies(t, srv, "/api/v1/review/start?deck="+foreign.PublicID, strangerCookies)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("GET /api/v1/review/start on an unreadable deck = %d, want 403; body %s", rec.Code, snippet(rec.Body.String()))
+	}
+}
+
+// TestReviewStartFrameRequestExtractsAudio pins that the opening request renders its inline first card through the
+// same frame-ready path as POST /api/v1/review/render: a caller asking with X-Engram-Frame: 1 receives play markers
+// and av_tags instead of literal [anki:tts] text, while a request without the header still keeps the raw tags.
+func TestReviewStartFrameRequestExtractsAudio(t *testing.T) {
+	srv, db, ownerID, cookies, _ := newNotesServer(t)
+	deck := seedReviewDeck(t, db, ownerID, "Start audio deck")
+
+	stock, ok := notetype.EngramStockByKind("basic")
+	if !ok {
+		t.Fatal("basic stock note type is missing")
+	}
+	cfg := stock.Config
+	cfg.Templates = slices.Clone(cfg.Templates)
+	cfg.Templates[0].QFormat = "{{front}}{{tts en_GB:front}}"
+	cfg.Templates[0].AFormat = "{{FrontSide}}\n{{back}}"
+	nt := &store.NoteType{DeckID: deck.ID, Name: stock.Name}
+	if err := store.NewNoteTypeStore(db).Create(context.Background(), nt, cfg); err != nil {
+		t.Fatalf("create TTS note type: %v", err)
+	}
+	note := &store.Note{DeckID: deck.ID, NoteTypeID: store.Ptr(nt.ID)}
+	if _, err := store.NewNoteStore(db).Create(context.Background(), note, map[string]any{
+		"front": "perspicacious", "back": "insightful",
+	}); err != nil {
+		t.Fatalf("create note: %v", err)
+	}
+	wantCard := cardPublicIDOfNote(t, db, note.ID)
+	url := "/api/v1/review/start?deck=" + deck.PublicID
+
+	plain := getWithCookies(t, srv, url, cookies)
+	if plain.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/review/start without header = %d, want 200; body %s", plain.Code, snippet(plain.Body.String()))
+	}
+	var plainBody queueBody
+	if err := json.Unmarshal(plain.Body.Bytes(), &plainBody); err != nil {
+		t.Fatalf("decode plain response: %v", err)
+	}
+	if plainBody.RenderedCard == nil || !strings.Contains(plainBody.RenderedCard.Front.HTML, "[anki:tts lang=en_GB]perspicacious[/anki:tts]") {
+		t.Errorf("non-frame review/start should keep literal TTS tags, got %+v", plainBody.RenderedCard)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, url, nil)
+	req.Header.Set(frameOutputHeader, "1")
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/review/start with frame header = %d, want 200; body %s", rec.Code, snippet(rec.Body.String()))
+	}
+	var body queueBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode frame response: %v", err)
+	}
+	if body.RenderedCard == nil || body.RenderedCard.CardID != wantCard {
+		t.Fatalf("rendered_card = %+v, want card %s", body.RenderedCard, wantCard)
+	}
+	front := body.RenderedCard.Front
+	if strings.Contains(front.HTML, "anki:tts") || !strings.Contains(front.HTML, "[anki:play:q:0]") {
+		t.Errorf("frame review/start front html = %q, want the TTS tag replaced by [anki:play:q:0]", front.HTML)
+	}
+	if len(front.AVTags) != 1 || front.AVTags[0].Kind != "tts" || front.AVTags[0].Side != "q" ||
+		front.AVTags[0].Lang != "en_GB" || front.AVTags[0].FieldText != "perspicacious" {
+		t.Errorf("frame review/start front av_tags = %+v, want the en_GB tts tag for perspicacious", front.AVTags)
 	}
 }

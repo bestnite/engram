@@ -1091,11 +1091,14 @@ export class ApiClient {
    * The page needs both, and asking for them apart spends a second round trip on the card it is about to show — on a slow
    * connection a round trip costs more than the payload. The response carries the same fields as an action response, so the
    * page applies the render it finds here exactly as it applies the one a grade returns.
+   * Its inline render goes into the card frame, so this request always asks for frame-ready HTML.
    */
   async startReview(query?: DueCardsQuery): Promise<ReviewStartResponse> {
     const queryString = dueCardsQueryString(query);
     const path = queryString ? `/api/v1/review/start?${queryString}` : '/api/v1/review/start';
-    return this.request<ReviewStartResponse>(path);
+    return this.request<ReviewStartResponse>(path, {
+      headers: frameHeaders({ frame: true }),
+    });
   }
 
   /**

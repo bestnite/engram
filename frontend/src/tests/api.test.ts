@@ -1169,8 +1169,10 @@ describe('Centralized typed same-origin REST API client', () => {
       const result = await client.startReview({ deck: ['1', '2'], tag: ['文化传承'], limit: 500 });
 
       expect(mockFetch).toHaveBeenCalledTimes(1);
-      const [url] = mockFetch.mock.calls[0]!;
+      const [url, init] = mockFetch.mock.calls[0]!;
       expect(url).toBe('/api/v1/review/start?deck=1&deck=2&tag=%E6%96%87%E5%8C%96%E4%BC%A0%E6%89%BF&limit=500');
+      // The inline first-card render enters the card frame, so its request must ask for frame-ready HTML.
+      expect(new Headers(init?.headers).get('X-Engram-Frame')).toBe('1');
       expect(result.queue_size).toBe(0);
     });
 
@@ -1184,8 +1186,9 @@ describe('Centralized typed same-origin REST API client', () => {
 
       await client.startReview();
 
-      const [url] = mockFetch.mock.calls[0]!;
+      const [url, init] = mockFetch.mock.calls[0]!;
       expect(url).toBe('/api/v1/review/start');
+      expect(new Headers(init?.headers).get('X-Engram-Frame')).toBe('1');
     });
 
     it('appends repeated deck query params matching Go Gin c.QueryArray("deck") semantics', async () => {
