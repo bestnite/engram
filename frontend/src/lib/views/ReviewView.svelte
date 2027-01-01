@@ -649,14 +649,18 @@
     submitting = true;
     error = null;
     try {
-      const response = await client.submitGradedReview({
-        card_id: current.card_id,
-        expected_version: current.version,
-        elapsed_ms: Math.max(0, Date.now() - startedAt),
-        deck: selectedDecks(),
-        tags: selectedTags(),
-        action: 'give_up',
-      });
+      const response = await client.submitGradedReview(
+        {
+          card_id: current.card_id,
+          expected_version: current.version,
+          elapsed_ms: Math.max(0, Date.now() - startedAt),
+          deck: selectedDecks(),
+          tags: selectedTags(),
+          action: 'give_up',
+        },
+        // The response's inline render of the next card enters the frame, so it must be frame-ready HTML.
+        { frame: true },
+      );
       rememberInlineRender(response);
       cards = response.cards.slice(0, 1);
       remaining = response.queue_size;

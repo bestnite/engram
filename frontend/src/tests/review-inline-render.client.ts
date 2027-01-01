@@ -357,4 +357,44 @@ describe('ReviewView inline card render', () => {
     const shown = await shownFaces(target);
     expect(shown[1]).toMatchObject({ html: '<p>COMPARED WITH Paris</p>', side: 'answer' });
   });
+
+  it('requests frame-ready HTML and applies the inline render after giving up a graded card', async () => {
+    const first = card('g1', { answer_control: 'text', machine_graded: true, field_order: ['prompt', 'answer'] });
+    const next = card('g2');
+    const renderReviewCard = vi.fn().mockResolvedValue({
+      card_id: 'g1',
+      ...faces('<p>question g1</p>', '<p>answer g1</p>'),
+      edit_href: '/decks/d1/notes/n-g1',
+    });
+    const revealGradedAnswer = vi.fn().mockResolvedValue({
+      card_id: 'g1',
+      revealed: true,
+      answer_html: '<p>answer g1</p>',
+    });
+    const submitGradedReview = vi.fn().mockResolvedValue({
+      card_id: 'g1',
+      state: 'learning',
+      version: 1,
+      remaining: 1,
+      queue_size: 1,
+      new_remaining: 1,
+      cards: [next],
+      rendered_card: rendered(next, '<p>GIVE-UP-NEXT-FRONT</p>', '<p>GIVE-UP-NEXT-BACK</p>'),
+      gave_up: true,
+    });
+    const target = await mountView(first, { renderReviewCard, revealGradedAnswer, submitGradedReview });
+
+    (target.querySelector('[data-testid="review-graded-reveal"]') as HTMLElement).click();
+    await flush();
+    (target.querySelector('[data-testid="review-graded-give-up"]') as HTMLElement).click();
+    await flush();
+
+    expect(submitGradedReview).toHaveBeenCalledTimes(1);
+    expect(submitGradedReview.mock.calls[0]![0]).toMatchObject({ card_id: 'g1', action: 'give_up' });
+    // The next card's inline render goes into the card frame, so the request must ask for frame-ready HTML.
+    expect(submitGradedReview.mock.calls[0]![1]).toEqual({ frame: true });
+    expect(renderReviewCard).toHaveBeenCalledTimes(1);
+    const shown = await shownFaces(target);
+    expect(shown[0]).toMatchObject({ html: '<p>GIVE-UP-NEXT-FRONT</p>', side: 'question' });
+  });
 });
