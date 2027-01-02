@@ -67,7 +67,8 @@ describe('media browser view', () => {
           names: ['photo.png'],
           decks: [{ id: 'deck-1', name: 'Alpha' }],
           state: 'pending',
-          cleanup_at: '2026-12-01T00:00:00Z',
+          // Pending copy needs a future cleanup time; the elapsed-grace case has its own test below.
+          cleanup_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
         }),
         media('b'.repeat(64), {
           mime: 'audio/mpeg',

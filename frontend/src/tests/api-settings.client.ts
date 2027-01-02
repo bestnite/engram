@@ -242,7 +242,9 @@ describe('API key expiry in the personal list', () => {
     const html = target.textContent ?? '';
     expect(html).toContain('已过期的密钥');
     expect(html).toContain('永不过期');
-    const expiredDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' }).format(new Date(past));
+    // The page formats with the account timezone store, which is empty here and resolves to UTC; format the expectation in
+    // the same zone so the day does not shift around local midnight.
+    const expiredDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(past));
     expect(html).toContain(`已于 ${expiredDate} 过期`);
   });
 
